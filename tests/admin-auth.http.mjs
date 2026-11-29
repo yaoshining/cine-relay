@@ -14,7 +14,8 @@ const protectedPaths = [
 ];
 
 const syntheticSigningKey = "a".repeat(64);
-async function startApp(t, ids, enabled = true, sync = false, pool = false, scheduler = false) {
+const syntheticKeyAdminDbUrl = "postgresql://synthetic_key_admin:synthetic@synthetic.neon.invalid/synthetic?sslmode=require";
+async function startApp(t, ids, enabled = true, sync = false, pool = false, scheduler = false, keyAdminDbUrl = syntheticKeyAdminDbUrl) {
   const socket = createServer().listen(0, "127.0.0.1");
   await once(socket, "listening");
   const { port } = socket.address();
@@ -29,6 +30,7 @@ async function startApp(t, ids, enabled = true, sync = false, pool = false, sche
     AUTH_GITHUB_ID: "synthetic-oauth-client", AUTH_GITHUB_SECRET: "synthetic-oauth-secret",
     AUTH_REDIRECT_PROXY_URL: "", ADMIN_GITHUB_IDS: ids,
     DATABASE_URL: "postgresql://synthetic:synthetic@synthetic.neon.invalid/synthetic?sslmode=require",
+    CONSUMER_KEY_ADMIN_DATABASE_URL: keyAdminDbUrl,
     INNGEST_EVENT_API_BASE_URL: "https://inngest.invalid",
     INNGEST_EVENT_KEY: sync ? "synthetic-event-key" : "",
     INNGEST_SIGNING_KEY: sync ? "signkey-test-" + syntheticSigningKey : "",
@@ -463,6 +465,10 @@ test("production HTTP: isolated docs and external keys, offline OpenAPI and cach
   assert.equal(adminOnly.status, 401);
   await adminOnly.body.cancel();
   const page = await (await app.request("/consumers", { headers })).text();
+  const unauthenticatedIssue = await submitBoundAction(app, page, "/consumers", new Map(), 'name="name"', { name: "匿名不得签发" });
+  assert.equal(unauthenticatedIssue.status, 303);
+  assert.match(unauthenticatedIssue.headers.get("location"), /\/login$/);
+  assert.doesNotMatch(await unauthenticatedIssue.text(), /cr_live_[A-Za-z0-9_-]{43}/);
   const issued = await submitBoundAction(app, page, "/consumers", jar, 'name="name"', { name: "合成 VidAll 服务端" });
   assert.equal(issued.status, 200, app.log());
   const token = (await issued.text()).match(/cr_live_[A-Za-z0-9_-]{43}/)?.[0];
@@ -499,9 +505,24 @@ test("production HTTP: isolated docs and external keys, offline OpenAPI and cach
   const revoked = await app.request(path, { headers: caller });
   assert.equal(revoked.status, 401);
   await revoked.body.cancel();
+  const revokedEpisode = await app.request("/api/v1/tv/"+seriesId+"/season/1/episode/5", { headers: caller });
+  assert.equal(revokedEpisode.status, 401);
+  await revokedEpisode.body.cancel();
   const audit = await (await app.request("/audit", { headers })).text();
+  assert.match(audit, /签发应用密钥/);
   assert.match(audit, /撤销应用密钥/);
   assert.ok(!audit.includes(token));
+});
+
+test("production HTTP: an unconfigured key administrator cannot issue via the runtime connection", { timeout: 30_000 }, async (t) => {
+  const app = await startApp(t, "101", true, false, false, false, "");
+  const { jar } = await oauth(app, await (await app.request("/login")).text(), "invited");
+  const headers = { Cookie: cookieHeader(jar) };
+  const page = await (await app.request("/consumers", { headers })).text();
+  const issued = await submitBoundAction(app, page, "/consumers", jar, 'name="name"', { name: "Missing writer" });
+  assert.equal(issued.status, 200);
+  assert.match(await issued.text(), /暂时无法签发凭据/);
+  assert.doesNotMatch(await (await app.request("/consumers", { headers })).text(), /Missing writer/);
 });
 
 test("production HTTP: TMDB pool isolates a rejected credential and shares 429 cooldown", { timeout: 30_000 }, async (t) => {
