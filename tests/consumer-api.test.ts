@@ -64,20 +64,24 @@ test("dedicated key role can issue and revoke atomically; runtime can only authe
   })));
 });
 
-test("staging detail role can refresh and hit cache without broader movie or key privileges", async (t) => {
+for (const [environment, role] of [["staging", "cinerelay_staging_app"], ["production", "cinerelay_production_app"]]) {
+  test(`${environment} detail role can refresh and hit cache without broader movie or key privileges`, (t) => verifyDetailRole(t, environment, role));
+}
+
+async function verifyDetailRole(t: test.TestContext, environment: string, role: string) {
   const pg = new PGlite();
   t.after(() => pg.close());
   for (const name of (await readdir("db/migrations")).filter((name) => name.endsWith(".sql")).sort()) {
     await pg.exec(await readFile(`db/migrations/${name}`, "utf8"));
   }
-  await pg.exec(`CREATE ROLE cinerelay_staging_app NOINHERIT;
-    GRANT USAGE ON SCHEMA public TO cinerelay_staging_app;
-    GRANT SELECT ON public.movies, public.movie_localizations, public.consumer_keys TO cinerelay_staging_app;`);
+  await pg.exec(`CREATE ROLE ${role} NOINHERIT;
+    GRANT USAGE ON SCHEMA public TO ${role};
+    GRANT SELECT ON public.movies, public.movie_localizations, public.consumer_keys TO ${role};`);
   const db = drizzle(pg, { schema });
   const key = await issueConsumerKey(db, "合成测试", "101");
   assert.ok(key);
-  await pg.exec(await readFile("db/permissions/staging-movie-detail.sql", "utf8"));
-  await pg.exec("SET ROLE cinerelay_staging_app");
+  await pg.exec(await readFile(`db/permissions/${environment}-movie-detail.sql`, "utf8"));
+  await pg.exec(`SET ROLE ${role}`);
   assert.equal(await authorizeConsumer(db, "Bearer " + key.token), true);
   let calls = 0;
   const client = () => ({ detail: async () => {
@@ -104,7 +108,7 @@ test("staging detail role can refresh and hit cache without broader movie or key
     (error.cause as { code?: string } | undefined)?.code === "42501";
   await assert.rejects(issueConsumerKey(db, "Forbidden", "101"), deniesWrite);
   await assert.rejects(revokeConsumerKey(db, key.id, "101"), deniesWrite);
-});
+}
 
 test("external keys and exact cache lifecycle; concurrent misses do not duplicate upstream requests", async (t) => {
   const pg = new PGlite();
