@@ -80,6 +80,8 @@
 - `0005_consumer_api.sql` 增加外部密钥哈希、每 ID／语言的短期回源租约，以及 TMDB 共享闸门。管理员通过表单签发随机 256 位 Bearer 密钥，只在签发结果展示一次；列表只读非秘密标签、签发／撤销时间；只存 SHA-256 哈希，撤销与审计同事务提交，不影响 GitHub 管理员会话。
 - 对外 API 默认 `zh-CN`，可选 `en-US`，不回退语言。ID 以正 PostgreSQL bigint 的十进制字符串传输；详情返回 `tmdbId`、`locale`、标题、公开电影字段和 `cache`（`hit`／`refreshed`／`stale`）及抓取／过期时间。无效参数 400、无效／撤销凭据 401、下架或上游 404 返回 404；其他不可用且无可用缓存时返回 503 与 `Retry-After`。错误只用固定错误码；所有 API 响应均 `private, no-store`，不会由共享缓存代答。
 - 新鲜缓存短路。过期／缺失时按 (ID, locale) 取得 20 秒租约，竞争者重读后可返回尚在保留期内的旧值或带退避的 503，不发重复回源。主请求持租约再次读缓存才回源；写入时验证租约所有权、拒绝更新下架电影或覆盖较新译文。TMDB 读令牌暂用服务端环境变量；回源、试抓和回填每个上游 HTTP 请求共用数据库的单并发和每小时 600 次预算。429 持久化共享冷却，不切换凭据；3.2 延伸此闸门支持多凭据。
+- 「外部应用」的签发与撤销在服务端重新校验受邀管理员，随后使用 `CONSUMER_KEY_ADMIN_DATABASE_URL` 连接同一环境数据库的专用非所有者登录角色。读取列表、校验 Bearer 和消费 API 保持使用 `DATABASE_URL`；管理连接缺失、错误或指向不同环境时失败关闭，不回退到常规连接。专用角色仅需凭据 `id`、`revoked_at` 读取、`name`、`token_hash` 插入、`revoked_at` 更新和审计所需列插入；不授予凭据删除、哈希读取、电影写入、DDL 或其他业务权限。签发／撤销仍与审计原子提交。各环境分别配密钥，预览验收后且获准才应用生产配置；部署回滚不撤销本次已签发的有效密钥，需撤销时由受邀管理员单独操作。
+- 部署操作：在目标 Neon 分支由所有者预置无成员关系的非所有者登录角色 `cinerelay_consumer_key_admin`，事务执行 `db/permissions/consumer-key-admin.sql`。确认该角色无表级写权限、常规角色无发／撤列权限，再把同库的专用池连接作为 Vercel 敏感变量设置（Preview 仅固定 `staging`；生产独立角色密码和变量），重新部署后用可撤销的测试凭据验收。连接信息不进 Git、日志、截图或任务记录。
 - Scalar `/docs/api` 同源请求 `/api/v1/openapi.json`；页面调用 `requireAdmin()`，JSON 逐请求调用 `getAdmin()`，未授权 JSON 返回 `401`。使用 `private, no-store`（页面由 Next.js 动态渲染提供），不把契约静态部署到公开目录。VidAll 可读仓库 `openspec/contracts/consumer-movie-api.openapi.json`；用 `npm run export:openapi` 从同一契约对象导出，生产构建 HTTP 回归核对两者相等。文档不含内部接口，不收集真实密钥，关闭网页交互请求。
 
 ### 3.1 调度、增量窗口与队列

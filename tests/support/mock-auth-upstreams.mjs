@@ -55,6 +55,10 @@ globalThis.fetch = async (input, init) => {
   }
   if (url.href === "https://api.neon.invalid/sql") {
     const { query, params } = JSON.parse(init.body);
+    const connection = new Headers(init.headers).get("Neon-Connection-String");
+    const keyAdmin = new URL(connection).username === "synthetic_key_admin";
+    const isKeyMutation = /(?:insert into|update) public\.consumer_keys\b/i.test(query);
+    if (isKeyMutation !== keyAdmin) return new Response(null, { status: 403 });
     if (failFirstStore && query.includes("for update of i") && query.includes("insert into public.movie_localizations")) {
       failFirstStore = false;
       return new Response(null, { status: 503 });
