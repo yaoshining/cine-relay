@@ -3,8 +3,8 @@ import { sql } from 'drizzle-orm';
 import { TmdbRequestError } from '../tmdb/movie-client';
 import type { WriteDb } from './sync-runs';
 
-// One bounded rate window per credential, including cache hits and invalid requests.
-export async function admitTvRequest(db: WriteDb, consumer: string) {
+// Movies and TV share one window per credential, including hits and invalid requests.
+export async function admitRelayRequest(db: WriteDb, consumer: string) {
   const result = await db.execute(sql`insert into public.tv_request_windows as w(consumer_id,minute,requests)
     values(${consumer}::uuid,date_trunc('minute',now()),1) on conflict(consumer_id) do update set
     minute=excluded.minute,requests=case when w.minute=excluded.minute then w.requests+1 else 1 end
@@ -12,7 +12,8 @@ export async function admitTvRequest(db: WriteDb, consumer: string) {
   return result.rows.length > 0;
 }
 export class TvConflict extends Error {}
-export async function cachedTv<T extends object>(db:WriteDb, resource:string, load:()=>Promise<T>, ttl:(data:T)=>number, allowStale:boolean) {
+// Keep the existing tv_cache table; resource keys isolate movies and TV.
+export async function cachedRelayResource<T extends object>(db:WriteDb, resource:string, load:()=>Promise<T>, ttl:(data:T)=>number, allowStale:boolean) {
   async function read(){const {rows}=await db.execute(sql`select payload, expires_at>now() as fresh, purge_after>now() as retained from public.tv_cache where resource=${resource}`);return rows[0];}
   const cached=await read();
   if(cached?.fresh)return {data:cached.payload as T,cache:'hit' as const};

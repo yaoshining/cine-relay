@@ -9,7 +9,7 @@ import { backfillItems, backfillLimit, finishBackfill, fixBackfillPlan, markFetc
 import { TmdbRequestError } from "@/lib/tmdb/movie-client";
 import { maintainTv } from "@/lib/db/tv-demand";
 import { tvClient } from "@/lib/tmdb/tv-client";
-import { managedTvTransport, managedTmdbClient, tmdbConfigured } from "@/lib/tmdb/managed-client";
+import { managedTmdbTransport, managedTmdbClient, tmdbConfigured } from "@/lib/tmdb/managed-client";
 import { movieSelectionSchema } from "@/lib/tmdb/movie-selection";
 import { syncConfigSchema, templateIdSchema } from "./config";
 import { fetchSampleOutcome, sampleFailure } from "./sample";
@@ -33,7 +33,7 @@ export const inngest = new Inngest({
 
 const tvPrefetchEnabled = !localInngestDemo && process.env.CINERELAY_TV_PREFETCH === "1";
 export const tvMaintenance = inngest.createFunction({id:"tv-maintenance",triggers:[{cron:"*/10 * * * *"}],retries:0,concurrency:1}, async () => {
-  try { return await maintainTv(getDb(),tvPrefetchEnabled ? ()=>tvClient(managedTvTransport(true)) : undefined); }
+  try { return await maintainTv(getDb(),tvPrefetchEnabled ? ()=>tvClient(managedTmdbTransport(true)) : undefined); }
   catch(err){if(err instanceof TmdbRequestError)return {status:err.code};throw new Error("TV maintenance failed");}
 });
 
