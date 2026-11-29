@@ -45,6 +45,10 @@ globalThis.fetch = async (input, init) => {
     const auth = new Headers(init?.headers).get("authorization");
     if (auth !== "Bearer synthetic-tmdb-token" && auth !== "Bearer synthetic-tmdb-token-with-pool") return new Response(null, { status: 401 });
     const series = {id:70,name:"合成剧",original_name:"Synthetic",first_air_date:"2023-01-01"};
+    if (url.pathname === "/3/search/movie") {
+      if (url.searchParams.get("primary_release_year") !== "2024" || url.searchParams.get("include_adult") !== "false") throw new Error("Unexpected movie search parameters");
+      return Response.json({ page: 1, total_results: 1, total_pages: 1, results: [{ id: 70, title: "合成试抓片名", original_title: "Synthetic film", release_date: "2024-01-01" }] });
+    }
     if (url.pathname === "/3/search/tv") return Response.json({page:1,total_results:1,total_pages:1,results:[series]});
     if (url.pathname === "/3/tv/70") return Response.json({...series,seasons:[{season_number:1,episode_count:5,name:"Season One"}]});
     if (url.pathname === "/3/tv/70/season/1/episode/5") return Response.json({season_number:1,episode_number:5,name:"Episode Five"});

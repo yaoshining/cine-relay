@@ -452,7 +452,7 @@ test("production HTTP: isolated docs and external keys, offline OpenAPI and cach
   assert.equal(pkg.status, 200);
   assert.equal(pkg.headers.get("cache-control"), "private, no-store");
   const contract = await pkg.json();
-  assert.deepEqual(Object.keys(contract.paths).sort(), ["/api/v1/movies/{tmdbId}", "/api/v1/search/tv", "/api/v1/search/tv/confirm", "/api/v1/tv/{seriesId}", "/api/v1/tv/{seriesId}/season/{season}/episode/{episode}"].sort());
+  assert.deepEqual(Object.keys(contract.paths).sort(), ["/api/v1/movies/{tmdbId}", "/api/v1/search/movie", "/api/v1/search/tv", "/api/v1/search/tv/confirm", "/api/v1/tv/{seriesId}", "/api/v1/tv/{seriesId}/season/{season}/episode/{episode}"].sort());
   const offlinePath = "/openspec/contracts/consumer-movie-api.openapi.json";
   const offline = JSON.parse(readFileSync(new URL(`..${offlinePath}`, import.meta.url), "utf8"));
   assert.deepEqual(offline, contract, "Regenerate the offline contract with npm run export:openapi");
@@ -481,9 +481,26 @@ test("production HTTP: isolated docs and external keys, offline OpenAPI and cach
   const cached = await fresh.json();
   assert.equal(cached.tmdbId, "9007199254740993");
   assert.equal(cached.cache, "hit");
-  const refreshed = await app.request("/api/v1/movies/70", { headers: caller });
+  const movieSearch = "/api/v1/search/movie?query=Synthetic&primary_release_year=2024";
+  const movieSearchDenied = await app.request(movieSearch);
+  assert.equal(movieSearchDenied.status, 401);
+  assert.equal(movieSearchDenied.headers.get("www-authenticate"), "Bearer");
+  await movieSearchDenied.body.cancel();
+  let candidateId;
+  for (const cache of ["refreshed", "hit"]) {
+    const search = await app.request(movieSearch, { headers: caller });
+    assert.equal(search.status, 200);
+    assert.equal(search.headers.get("cache-control"), "private, no-store");
+    const page = await search.json();
+    assert.equal(page.cache, cache);
+    assert.equal(page.results[0].tmdbId, "70");
+    candidateId = page.results[0].tmdbId;
+  }
+  const refreshed = await app.request(`/api/v1/movies/${candidateId}`, { headers: caller });
   assert.equal(refreshed.status, 200);
-  assert.equal((await refreshed.json()).cache, "refreshed");
+  const detail = await refreshed.json();
+  assert.equal(detail.tmdbId, candidateId);
+  assert.equal(detail.cache, "refreshed");
   const searchId = crypto.randomUUID();
   const tvSearch = await app.request("/api/v1/search/tv?query=Synthetic", {headers:{...caller,"X-Search-Id":searchId}});
   assert.equal(tvSearch.status,200);const seriesId=(await tvSearch.json()).results[0].seriesId;
@@ -505,6 +522,9 @@ test("production HTTP: isolated docs and external keys, offline OpenAPI and cach
   const revoked = await app.request(path, { headers: caller });
   assert.equal(revoked.status, 401);
   await revoked.body.cancel();
+  const revokedMovieSearch = await app.request(movieSearch, { headers: caller });
+  assert.equal(revokedMovieSearch.status, 401);
+  await revokedMovieSearch.body.cancel();
   const revokedEpisode = await app.request("/api/v1/tv/"+seriesId+"/season/1/episode/5", { headers: caller });
   assert.equal(revokedEpisode.status, 401);
   await revokedEpisode.body.cancel();

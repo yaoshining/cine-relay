@@ -64,6 +64,48 @@ test("dedicated key role can issue and revoke atomically; runtime can only authe
   })));
 });
 
+test("staging detail role can refresh and hit cache without broader movie or key privileges", async (t) => {
+  const pg = new PGlite();
+  t.after(() => pg.close());
+  for (const name of (await readdir("db/migrations")).filter((name) => name.endsWith(".sql")).sort()) {
+    await pg.exec(await readFile(`db/migrations/${name}`, "utf8"));
+  }
+  await pg.exec(`CREATE ROLE cinerelay_staging_app NOINHERIT;
+    GRANT USAGE ON SCHEMA public TO cinerelay_staging_app;
+    GRANT SELECT ON public.movies, public.movie_localizations, public.consumer_keys TO cinerelay_staging_app;`);
+  const db = drizzle(pg, { schema });
+  const key = await issueConsumerKey(db, "合成测试", "101");
+  assert.ok(key);
+  await pg.exec(await readFile("db/permissions/staging-movie-detail.sql", "utf8"));
+  await pg.exec("SET ROLE cinerelay_staging_app");
+  assert.equal(await authorizeConsumer(db, "Bearer " + key.token), true);
+  let calls = 0;
+  const client = () => ({ detail: async () => {
+    calls++;
+    return { tmdbId: 70, locale: "zh-CN" as const, title: "合成电影", originalTitle: null, originalLanguage: null,
+      releaseDate: null, runtimeMinutes: null, genreIds: [], overview: null, posterPath: null,
+      fetchedAt: new Date().toISOString(), titleProvided: true, overviewProvided: false };
+  } });
+  for (const cache of ["refreshed", "hit"]) {
+    const response = await movieDetail(db, 70n, "zh-CN", client);
+    assert.equal(response.status, 200);
+    const detail = consumerMovieSchema.parse(await response.json());
+    assert.equal(detail.tmdbId, "70");
+    assert.equal(detail.cache, cache);
+  }
+  assert.equal(calls, 1);
+  assert.equal((await pg.query("SELECT 1 FROM public.movie_refresh_leases")).rows.length, 0);
+  for (const query of ["DELETE FROM public.movies", "DELETE FROM public.movie_localizations",
+    "UPDATE public.movies SET removed_at=now()", "UPDATE public.movies SET tmdb_id=71",
+    "CREATE TABLE public.forbidden (id int)"]) {
+    await assert.rejects(pg.exec(query), { code: "42501" });
+  }
+  const deniesWrite = (error: unknown) => error instanceof Error &&
+    (error.cause as { code?: string } | undefined)?.code === "42501";
+  await assert.rejects(issueConsumerKey(db, "Forbidden", "101"), deniesWrite);
+  await assert.rejects(revokeConsumerKey(db, key.id, "101"), deniesWrite);
+});
+
 test("external keys and exact cache lifecycle; concurrent misses do not duplicate upstream requests", async (t) => {
   const pg = new PGlite();
   t.after(() => pg.close());
