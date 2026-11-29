@@ -52,6 +52,6 @@ export function managedTmdbClient() {
   return createTmdbMovieClient("", fetch, Date.now, sharedTmdbGuard());
 }
 
-export function managedTvTransport(background = false) {
+export function managedTmdbTransport(background = false) {
   return createTmdbTransport("", fetch, Date.now, sharedTmdbGuard(background));
 }

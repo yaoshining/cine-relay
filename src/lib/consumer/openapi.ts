@@ -1,3 +1,4 @@
+import { movieSearchInput, movieSearchResult } from "./movie-search-contract";
 import { tvPaths } from "./tv-contract";
 import { z } from "zod";
 
@@ -31,6 +32,28 @@ export const consumerOpenApi = {
   security: [{ AppKey: [] }],
   paths: {
     ...tvPaths,
+    "/api/v1/search/movie": {
+      get: {
+        operationId: "searchMovies",
+        summary: "按片名搜索电影候选",
+        description: "保留 TMDB 候选顺序。非空结果缓存 24 小时，空结果缓存 10 分钟；以候选的 tmdbId 查询电影详情。",
+        security: [{ AppKey: [] }],
+        parameters: [
+          { in: "query", name: "query", required: true, schema: { type: "string" },
+            description: "先 NFC 规范化、去首尾空白并合并连续空白，再校验长度为 1–120（UTF-16 代码单元）。" },
+          { in: "query", name: "primary_release_year", description: "电影首映年份。", schema: z.toJSONSchema(movieSearchInput.shape.primary_release_year.unwrap()) },
+          { in: "query", name: "lang", schema: z.toJSONSchema(movieSearchInput.shape.lang) },
+          { in: "query", name: "page", schema: z.toJSONSchema(movieSearchInput.shape.page) },
+        ],
+        responses: {
+          200: { description: "有序候选、分页与缓存状态。", content: media(z.toJSONSchema(movieSearchResult)) },
+          400: failure("invalid_request", "搜索参数无效。"),
+          401: { ...failure("unauthorized", "缺少有效服务端凭据。"), headers: { "WWW-Authenticate": { schema: { type: "string", const: "Bearer" } } } },
+          429: { ...failure("rate_limited", "电影搜索与剧集接口共用的应用请求额度已耗尽。"), headers: { "Retry-After": retryAfter } },
+          503: { ...failure("unavailable", "暂不可用，按 Retry-After 重试。"), headers: { "Retry-After": retryAfter } },
+        },
+      },
+    },
     "/api/v1/movies/{tmdbId}": {
       get: {
         operationId: "getMovie",
