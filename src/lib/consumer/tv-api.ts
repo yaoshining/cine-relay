@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { consumerIdentity } from '../db/consumer-keys';
-import { admitRelayRequest, cachedRelayResource, recordTvSearch, confirmTv, TvConflict } from '../db/tv-relay';
+import { admitRelayRequest, cachedRelayResource, recordTvSearch, confirmTv, TvConflict, tvSeriesCacheKey, tvEpisodeCacheKey } from '../db/tv-relay';
 import type { WriteDb } from '../db/sync-runs';
 import { TmdbRequestError } from '../tmdb/movie-client';
 import type { tvClient } from '../tmdb/tv-client';
@@ -36,10 +36,10 @@ export async function tvApi(request:Request,action:TvAction,params:Record<string
     }
     const id=seriesId.parse(params.seriesId);
     if(action==='series'){
-      const r=await cachedRelayResource(db,JSON.stringify(['series',id,lang]),()=>upstream().series(id,lang),()=>604800,true);
+      const r=await cachedRelayResource(db,tvSeriesCacheKey(id,lang),()=>upstream().series(id,lang),()=>604800,true);
       return Response.json({...r.data,cache:r.cache},{headers});
     }
     const s=z.int().nonnegative().parse(integer(params.season)),e=z.int().positive().parse(integer(params.episode));
-    const r=await cachedRelayResource(db,JSON.stringify(['episode',id,s,e,lang]),()=>upstream().episode(id,s,e,lang),()=>604800,true);return Response.json({...r.data,cache:r.cache},{headers});
+    const r=await cachedRelayResource(db,tvEpisodeCacheKey(id,s,e,lang),()=>upstream().episode(id,s,e,lang),()=>604800,true);return Response.json({...r.data,cache:r.cache},{headers});
   }catch(err){if(err instanceof z.ZodError)return fail(400,'invalid_request');if(err instanceof TvConflict)return fail(409,'conflict');if(err instanceof TmdbRequestError&&err.code==='not_found')return fail(404,'not_found');const retry=err instanceof TmdbRequestError&&err.retryAt?Math.max(1,Math.ceil((Date.parse(err.retryAt)-Date.now())/1000)):5;return fail(503,'unavailable',{'Retry-After':String(retry)});}
 }

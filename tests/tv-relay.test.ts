@@ -10,7 +10,32 @@ import {TmdbRequestError} from '../src/lib/tmdb/movie-client';
 import {demandStats,maintainTv} from '../src/lib/db/tv-demand';
 import {withTmdbPermit} from '../src/lib/db/tmdb-gate';
 
-test('真实 SQL：搜索、确认归属、并发、近期热度、共享额度、单集缓存隔离',async t=>{
+test('TV 图片映射保留相对路径，缺失或非法值不影响详情', async () => {
+  const cases = [
+    [{}, null],
+    ...[null, '', 42, {}, 'abc.jpg', 'https://image.tmdb.org/abc.jpg', '//example.org/a.jpg',
+      '/../a.jpg', '/dir/a.jpg', '/a.jpg?size=1', '/a.jpg#hash', '/%61.jpg', '/a.jpg\n']
+      .map(value => [{value}, null] as const),
+    [{value:'/Poster_2-0.jpg'}, '/Poster_2-0.jpg'],
+  ] as const;
+  for (const [input, expected] of cases) {
+    const image = (key:string) => 'value' in input ? {[key]:input.value} : {};
+    const client = tvClient(async path => path === '/tv/101' ? {
+      id:101,name:'星港',original_name:'Star Port',overview:'合成数据',
+      ...image('poster_path'),...image('backdrop_path'),
+      seasons:[{season_number:1,name:'第一季',episode_count:6,...image('poster_path')}],
+    } : {season_number:1,episode_number:5,name:'第五集',...image('still_path')});
+    const show = await client.series('101','zh-CN');
+    assert.equal(show.name,'星港');
+    assert.equal(show.overview,'合成数据');
+    assert.equal(show.posterPath,expected);
+    assert.equal(show.backdropPath,expected);
+    assert.equal(show.seasons[0].posterPath,expected);
+    assert.equal((await client.episode('101',1,5,'zh-CN')).stillPath,expected);
+  }
+});
+
+test('真实 SQL：搜索与确认、共享额度、TV 旧缓存隔离及新版详情命中',async t=>{
   const pg=new PGlite();t.after(()=>pg.close());for(const f of (await readdir('db/migrations')).filter(x=>x.endsWith('.sql')).sort())await pg.exec(await readFile('db/migrations/'+f,'utf8'));
   const db=drizzle(pg),key=(await issueConsumerKey(db,'合成测试','11'))!,other=(await issueConsumerKey(db,'其他测试','12'))!;
   const show={id:101,name:'星港',original_name:'Star Port',first_air_date:'2023-01-01',overview:'合成数据'};
@@ -18,8 +43,8 @@ test('真实 SQL：搜索、确认归属、并发、近期热度、共享额度�
   let release!:()=>void; const held=new Promise<void>(r=>release=r);let entered!:()=>void;const calling=new Promise<void>(r=>entered=r);
   const client=tvClient(async(path,p)=>{
     if(path==='/search/tv'){assert.equal(p.get('include_adult'),'false');searches++;if(rate)throw new TmdbRequestError('rate_limited');if(searches===1){entered();await held;}return {page:1,total_pages:empty?0:1,total_results:empty?0:1,results:empty?[]:[show]};}
-    if(path==='/tv/101'){series++;return {...show,seasons:[{season_number:1,name:'第一季',episode_count:6}]};}
-    if(path==='/tv/101/season/0/episode/1'){episodes++;return {season_number:0,episode_number:1,name:'特别篇'};}
+    if(path==='/tv/101'){series++;return {...show,poster_path:'/series.jpg',backdrop_path:'/backdrop.jpg',seasons:[{season_number:1,name:'第一季',episode_count:6,poster_path:'/season.jpg'}]};}
+    if(path==='/tv/101/season/0/episode/1'){episodes++;if(rate)throw new TmdbRequestError('rate_limited');return {season_number:0,episode_number:1,name:'特别篇',still_path:p.get('language')==='zh-CN'?'/still.jpg':null};}
     throw new TmdbRequestError('not_found');});
   const ask=(a:TvAction,id:string,q='',body?:unknown,token=key.token,params:Record<string,string>={})=>tvApi(new Request('http://localhost/'+q,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'X-Search-Id':id},body:body?JSON.stringify(body):undefined}),a,params,()=>db,()=>client);
   const id=crypto.randomUUID(),q='?query=星港';const first=ask('search',id,q);await calling;assert.equal((await ask('search',id,q)).status,503);release();assert.equal((await (await first).json()).cache,'refreshed');
@@ -35,10 +60,46 @@ test('真实 SQL：搜索、确认归属、并发、近期热度、共享额度�
   assert.equal((await pg.query("select resource from tv_cache where resource='expired'")).rows.length,0);
   assert.equal((await pg.query("select search_id from tv_search_operations")).rows.length,3);
   assert.equal(series,0);
+  const legacyKeys=[['series','101','zh-CN'],['series','101','en-US'],['episode','101',0,1,'zh-CN']];
+  for(const parts of legacyKeys){
+    await pg.query("insert into tv_cache(resource,payload,expires_at,purge_after) values($1,$2,now()+interval '1 day',now()+interval '7 days')",
+      [JSON.stringify(parts),JSON.stringify({seriesId:'101',name:'旧详情'})]);
+  }
+
+  // A fresh legacy series row must not suppress prefetch; foreground must reuse its v2 result.
   // Four confirmations rank the missing series ahead of the valid one.
   await pg.exec(`insert into tv_search_operations(consumer_id,search_id,conditions,selected,confirmed_at) select '${key.id}',gen_random_uuid(),'{"lang":"zh-CN"}','999',now() from generate_series(1,4)`);
   assert.deepEqual(await maintainTv(db,()=>client),{status:'refreshed'});assert.deepEqual(await maintainTv(db,()=>client),{status:'idle'});assert.equal(series,1);assert.equal(episodes,0);
-  const ep={seriesId:'101',season:'0',episode:'1'};for(const c of ['refreshed','hit'])assert.equal((await (await ask('episode',id,'',undefined,key.token,ep)).json()).cache,c);assert.equal(episodes,1);
+  const showDetail=async (q:string,cache:string)=>{
+    const response=await ask('series',id,q,undefined,key.token,{seriesId:'101'});
+    assert.equal(response.status,200);
+    const body=await response.json();
+    assert.equal(body.cache,cache);
+    assert.equal(body.posterPath,'/series.jpg');
+    assert.equal(body.backdropPath,'/backdrop.jpg');
+    assert.equal(body.seasons[0].posterPath,'/season.jpg');
+  };
+  await showDetail('','hit');assert.equal(series,1);
+  await showDetail('?lang=en-US','refreshed');
+  await showDetail('?lang=en-US','hit');assert.equal(series,2);
+
+  const ep={seriesId:'101',season:'0',episode:'1'};
+  // Even if upstream fails, never fall back to a still-retained legacy payload.
+  rate=true;assert.equal((await ask('episode',id,'',undefined,key.token,ep)).status,503);rate=false;
+  for(const [q,stillPath] of [['','/still.jpg'],['?lang=en-US',null]] as const){
+    for(const cache of ['refreshed','hit']){
+      const response=await ask('episode',id,q,undefined,key.token,ep);
+      assert.equal(response.status,200);
+      const body=await response.json();
+      assert.equal(body.cache,cache);
+      assert.equal(body.stillPath,stillPath);
+    }
+  }
+  assert.equal(episodes,3);
+  for(const parts of legacyKeys){
+    const {rows}=await pg.query<{payload:unknown}>('select payload from tv_cache where resource=$1',[JSON.stringify(parts)]);
+    assert.deepEqual(rows,[{payload:{seriesId:'101',name:'旧详情'}}]);
+  }
   rate=true;assert.equal((await ask('search',crypto.randomUUID(),'?query=空')).status,503);rate=false;empty=true;
   assert.equal((await (await ask('search',crypto.randomUUID(),'?query=空')).json()).totalResults,0);
   const {rows}=await pg.query<{ttl:number}>("select extract(epoch from expires_at-now())::int as ttl from tv_cache where payload->>'totalResults'='0'");assert.ok(rows[0].ttl>595&&rows[0].ttl<=600);
