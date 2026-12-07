@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { locale, seriesId } from '../consumer/tv-contract';
 import type { tvClient } from '../tmdb/tv-client';
 import { TmdbRequestError } from '../tmdb/movie-client';
-import { cachedRelayResource } from './tv-relay';
+import { cachedRelayResource, tvSeriesCacheKey } from './tv-relay';
 import type { WriteDb } from './sync-runs';
 
 // Confirmations are the durable work list: grouping deduplicates by show/locale;
@@ -21,7 +21,7 @@ export async function maintainTv(db:WriteDb,client?:()=>ReturnType<typeof tvClie
   for(const row of await topConfirmed(db)){
     const id=seriesId.parse(row.id),lang=locale.parse(row.lang);
     try {
-      const r=await cachedRelayResource(db,JSON.stringify(['series',id,lang]),()=>client().series(id,lang),()=>604800,true);
+      const r=await cachedRelayResource(db,tvSeriesCacheKey(id,lang),()=>client().series(id,lang),()=>604800,true);
       if(r.cache!=='hit')return {status:r.cache};
     } catch (error) {
       if (!(error instanceof TmdbRequestError && error.code==='not_found')) throw error;

@@ -38,10 +38,11 @@ export function fixtureServer() {
       if(req.method!=='GET'||!path)return error(404,'not_found');
       if(path[3]==='0')return error(400,'invalid_request');
       const lang=locale.parse(q.get('lang')??'zh-CN');const row=rows.find(r=>r.seriesId===path[1]);if(!row)return error(404,'not_found');
-      const seasons=[{seasonNumber:0,name:'特别篇',episodeCount:1},{seasonNumber:1,name:'第一季',episodeCount:6}];
-      if(!path[2])return send(200,seriesDetail.parse({...row,seasons,locale:lang,cache:cache(pathname+lang)}));
+      const hasImages=row.seriesId==='910001';
+      const seasons=[{seasonNumber:0,name:'特别篇',episodeCount:1,posterPath:null},{seasonNumber:1,name:'第一季',episodeCount:6,posterPath:hasImages?'/fixture-season.jpg':null}];
+      if(!path[2])return send(200,seriesDetail.parse({...row,seasons,posterPath:hasImages?'/fixture-poster.jpg':null,backdropPath:hasImages?'/fixture-backdrop.jpg':null,locale:lang,cache:cache(pathname+lang)}));
       const seasonNumber=Number(path[2]),episodeNumber=Number(path[3]);if(!seasons.some(s=>s.seasonNumber===seasonNumber&&episodeNumber<=s.episodeCount))return error(404,'not_found');
-      return send(200,episodeDetail.parse({seriesId:row.seriesId,seasonNumber,episodeNumber,name:`联调第 ${episodeNumber} 集`,overview:null,airDate:null,locale:lang,cache:cache(pathname+lang)}));
+      return send(200,episodeDetail.parse({seriesId:row.seriesId,seasonNumber,episodeNumber,name:`联调第 ${episodeNumber} 集`,overview:null,airDate:null,stillPath:hasImages&&seasonNumber===1?'/fixture-still.jpg':null,locale:lang,cache:cache(pathname+lang)}));
     } catch { return error(400,'invalid_request'); }
   });
 }
