@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { listMovieCatalog, readMovieCatalogDetail } from "../src/lib/db/movie-catalog";
+import { readMovieCatalogDetail } from "../src/lib/db/movie-catalog";
+import { listMediaCatalog } from "../src/lib/db/media-catalog";
 import { catalogHref, parseCatalogParams, parseTmdbId } from "../src/lib/movie-catalog";
 
 const asOf = "2026-02-01T00:00:00.000000Z";
@@ -17,7 +18,7 @@ test("catalog URL inputs are bounded and preserve precise IDs", () => {
   assert.equal(catalogHref(filters), "/movies?q=100%25_%E9%9B%AA&lang=zh-CN&state=stale&view=list&page=2");
   assert.equal(catalogHref(filters, { view: "grid", page: 1 }), "/movies?q=100%25_%E9%9B%AA&lang=zh-CN&state=stale");
   assert.deepEqual(parseCatalogParams({ q: ["x", "y"], lang: "xx", state: "constructor", page: "10001" }),
-    { query: "", locale: null, state: null, sort: "recent", view: "grid", page: 1 });
+    { query: "", locale: null, kind: null, state: null, sort: "recent", view: "grid", page: 1 });
   assert.equal(parseCatalogParams({ q: "x\0" + "雪".repeat(200) }).query.length, 120);
 });
 
@@ -44,7 +45,7 @@ test("Postgres catalog reads exact IDs and literal titles, filters lifecycle bou
   // Every product read must also work with database write permissions disabled.
   await pg.exec("SET default_transaction_read_only = on");
   const db = drizzle(pg);
-  const run = (params: Parameters<typeof parseCatalogParams>[0]) => listMovieCatalog(db, parseCatalogParams(params), asOf);
+  const run = (params: Parameters<typeof parseCatalogParams>[0]) => listMediaCatalog(db, parseCatalogParams({ ...params, kind: "movie" }), asOf);
   const idMatch = await run({ q: "#9007199254740993" });
   assert.deepEqual(idMatch.entries.map((x) => [x.tmdbId, x.locale, x.status]), [
     ["9007199254740993", "en-US", "stale"], ["9007199254740993", "zh-CN", "fresh"],
@@ -84,8 +85,8 @@ test("catalog pagination is bounded and stable for equal sort keys", async (t) =
   `);
   const db = drizzle(pg);
   for (const sort of ["recent", "title"]) {
-    const first = await listMovieCatalog(db, parseCatalogParams({ sort }), asOf);
-    const second = await listMovieCatalog(db, parseCatalogParams({ sort, page: "2" }), asOf);
+    const first = await listMediaCatalog(db, parseCatalogParams({ sort, kind: "movie" }), asOf);
+    const second = await listMediaCatalog(db, parseCatalogParams({ sort, page: "2", kind: "movie" }), asOf);
     assert.equal(first.entries.length, 20);
     assert.equal(first.hasNext, true);
     assert.equal(second.hasNext, false);

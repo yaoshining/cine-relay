@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, Check } from "lucide-react";
 import { CacheMoviePoster } from "@/components/cache-movie-poster";
+import { CacheTimestamp as Timestamp } from "@/components/cache-timestamp";
 import { CacheMovieStatus } from "@/components/cache-movie";
 import { Callout, Panel } from "@/components/console";
 import { Badge } from "@/components/ui/badge";
@@ -8,20 +9,6 @@ import { Button } from "@/components/ui/button";
 import type { MovieCatalogDetail } from "@/lib/db/movie-catalog";
 import { movieLocales, type MovieLocale } from "@/lib/db/schema";
 import { movieCacheHref } from "@/lib/movie-catalog";
-
-const dateTime = new Intl.DateTimeFormat("sv-SE", {
-  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
-  hour: "2-digit", minute: "2-digit", second: "2-digit",
-});
-
-function Timestamp({ value }: { value: string }) {
-  // PostgreSQL can omit the minutes on a whole-hour UTC offset.
-  const normalized = value.replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00");
-  const date = new Date(normalized);
-  return Number.isFinite(date.getTime())
-    ? <time dateTime={date.toISOString()} className="mono">{dateTime.format(date)}</time>
-    : <span className="mono">{value}</span>;
-}
 
 const genres: Record<number, string> = {
   12: "冒险", 14: "奇幻", 16: "动画", 18: "剧情", 27: "恐怖", 28: "动作", 35: "喜剧",
@@ -37,7 +24,7 @@ export function MovieCacheDetail({ detail, locale }: { detail: MovieCatalogDetai
   const coverage = ["基础详情", record && "译文标题", record?.overview && "译文简介", record?.posterPath && "海报路径"].filter(Boolean);
   return <div className="page-flow">
     <header className="page-head">
-      <nav aria-label="面包屑" className="breadcrumbs"><Link className="text-link" href="/movies"><ArrowLeft aria-hidden="true"/>返回电影库</Link><span aria-hidden="true">/</span><span>电影详情 <code>#{tmdbId}</code></span></nav>
+      <nav aria-label="面包屑" className="breadcrumbs"><Link className="text-link" href="/movies"><ArrowLeft aria-hidden="true"/>返回影视库</Link><span aria-hidden="true">/</span><span>电影详情 <code>#{tmdbId}</code></span></nav>
       <div className="page-actions"><Badge variant="outline">只读缓存视图</Badge><Button variant="outline" asChild><Link href="/docs/api">查看 API 文档<ArrowUpRight data-icon="inline-end" aria-hidden="true"/></Link></Button></div>
     </header>
     <div className="split movie-detail">

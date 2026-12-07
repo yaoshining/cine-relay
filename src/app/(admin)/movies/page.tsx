@@ -1,12 +1,12 @@
 import { Catalog } from "@/components/catalog";
 import { requireAdmin } from "@/lib/admin/guard";
 import { getDb } from "@/lib/db/client";
-import { listMovieCatalog } from "@/lib/db/movie-catalog";
+import { listMediaCatalog } from "@/lib/db/media-catalog";
 import { parseCatalogParams, type MovieSearchParams } from "@/lib/movie-catalog";
 
 async function readCatalog(filters: ReturnType<typeof parseCatalogParams>) {
   try {
-    return await listMovieCatalog(getDb(), filters, new Date().toISOString());
+    return await listMediaCatalog(getDb(), filters, new Date().toISOString());
   } catch {
     return null;
   }

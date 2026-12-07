@@ -15,7 +15,7 @@ export default function Overview(){
       <Panel title={<><KeyRound className="heading-icon"/>TMDB 凭据池 <span className="title-extra"> / 并发预算</span></>} action={<Link className="icon-link" href="/credentials" aria-label="查看 TMDB 凭据池"><ArrowUpRight/></Link>}><PoolRows/><p className="pool-warning"><TriangleAlert aria-hidden="true"/>退避保护开启 · 尊重 Retry-After</p></Panel>
       <Panel title={<>VidAll 外部 API <span className="title-extra mono">/docs/api</span></>}><code className="endpoint">GET /api/v1/movies/&#123;tmdbId&#125;?lang=zh-CN</code><HitChart/><DocsLink/></Panel>
     </div>
-    <Panel title={<><Film className="heading-icon"/>最近入库电影 <span className="title-extra mono">zh-CN</span></>} action={<Link className="text-link" href="/movies">电影库 <ArrowUpRight aria-hidden="true"/></Link>}>
+    <Panel title={<><Film className="heading-icon"/>最近入库电影 <span className="title-extra mono">zh-CN</span></>} action={<Link className="text-link" href="/movies">影视库 <ArrowUpRight aria-hidden="true"/></Link>}>
      <div className="poster-grid recent-posters">{movies.slice(0,6).map(movie=><MovieTile key={movie.id} movie={movie}/>)}</div>
     </Panel>
   </div>;
