@@ -10,7 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 const sessionCookie = "authjs.session-token";
 const protectedPaths = [
   "/", "/jobs", "/jobs/new", "/jobs/daily", "/runs", "/runs/0142", "/movies",
-  "/movies/438631", "/credentials", "/consumers", "/audit", "/design-system",
+  "/movies/438631", "/movies/tv/781", "/movies/tv/781/season/0/episode/1", "/credentials", "/consumers", "/audit", "/design-system",
 ];
 
 const syntheticSigningKey = "a".repeat(64);
@@ -216,9 +216,38 @@ test("production HTTP: GitHub invitation, audit, route guards, revocation and lo
     assert.equal(missing.status, 404, path);
     await missing.body?.cancel();
   }
-  for (const path of ["/movies?q=synthetic-db-error", "/movies/50001"]) {
+  const mixed = await app.request("/movies?q=%23781&view=list", { headers });
+  const mixedHtml = await mixed.text();
+  assert.match(mixedHtml, /href="\/movies\/tv\/781\?lang=zh-CN"/);
+  assert.match(mixedHtml, /href="\/movies\/tv\/781\/season\/0\/episode\/1\?lang=zh-CN"/);
+  assert.match(mixedHtml, /合成影视库剧集/);
+  assert.match(mixedHtml, /合成影视库单集/);
+  const candidate = await app.request("/movies?q=%23782&kind=candidate", { headers });
+  const candidateHtml = await candidate.text();
+  assert.match(candidateHtml, /仅有候选的合成剧/);
+  assert.doesNotMatch(candidateHtml, /href="\/movies\/tv\/782/);
+  for (const [path, expected] of [
+    ["/movies/tv/781", /合成特别篇/],
+    ["/movies/tv/781/season/0/episode/1?lang=zh-CN", /缓存中的单集简介/],
+  ]) {
+    const tv = await app.request(path, { headers });
+    assert.equal(tv.status, 200, path);
+    assert.match(tv.headers.get("cache-control"), /no-store/);
+    assert.match(await tv.text(), expected);
+  }
+  for (const path of ["/movies/tv/782", "/movies/tv/781?lang=en-US", "/movies/tv/781/season/0/episode/0",
+    "/movies/tv/781/season/0/episode/2", "/movies/tv/781/season/1/episode/1/extra"]) {
+    const missing = await app.request(path, { headers });
+    assert.equal(missing.status, 404, path);
+    await missing.body?.cancel();
+  }
+  for (const [path, message] of [
+    ["/movies?q=synthetic-db-error", /暂时无法读取影视缓存/],
+    ["/movies/50001", /暂时无法读取电影缓存/],
+    ["/movies/tv/50001", /暂时无法读取影视缓存/],
+  ]) {
     const unavailable = await app.request(path, { headers });
-    assert.match(await unavailable.text(), /暂时无法读取电影缓存/);
+    assert.match(await unavailable.text(), message);
   }
   const empty = await app.request("/movies?q=absent", { headers });
   assert.match(await empty.text(), /没有匹配的缓存记录/);

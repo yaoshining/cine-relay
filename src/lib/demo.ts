@@ -1,5 +1,5 @@
 export const navigation = [
-  ["/", "总览"], ["/jobs", "任务配置"], ["/runs", "运行历史"], ["/movies", "电影库"],
+  ["/", "总览"], ["/jobs", "任务配置"], ["/runs", "运行历史"], ["/movies", "影视库"],
   ["/credentials", "TMDB 凭据池"], ["/consumers", "外部应用"], ["/audit", "操作审计"], ["/docs/api", "API 文档"],
 ] as const;
 

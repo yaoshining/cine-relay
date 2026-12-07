@@ -14,7 +14,7 @@ export async function admitRelayRequest(db: WriteDb, consumer: string) {
 export class TvConflict extends Error {}
 
 // v2 payloads always include image fields. Legacy rows expire under normal retention.
-const tvDetailCacheVersion = 2;
+export const tvDetailCacheVersion = 2;
 export const tvSeriesCacheKey = (id:string, lang:string) => JSON.stringify(['series',tvDetailCacheVersion,id,lang]);
 export const tvEpisodeCacheKey = (id:string, season:number, episode:number, lang:string) =>
   JSON.stringify(['episode',tvDetailCacheVersion,id,season,episode,lang]);

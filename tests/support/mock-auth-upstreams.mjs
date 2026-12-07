@@ -17,6 +17,17 @@ async function openDb() {
     insert into public.movie_localizations (tmdb_id, locale, title, overview, poster_path, fetched_at, expires_at, purge_after)
     values (9007199254740993, 'zh-CN', '合成缓存影片', '测试用译文简介', '/synthetic.jpg', now(), now() + interval '7 days', now() + interval '30 days');
   `);
+  const cache = (key, payload) => db.query(
+    "insert into public.tv_cache(resource, payload, expires_at, purge_after) values ($1, $2::jsonb, now() + interval '1 day', now() + interval '2 days')",
+    [JSON.stringify(key), JSON.stringify(payload)],
+  );
+  await cache(["series", 2, "781", "zh-CN"], { seriesId: "781", locale: "zh-CN", name: "合成影视库剧集",
+    originalName: "Synthetic series", firstAirDate: "2025-01-01", overview: "缓存中的剧集简介", posterPath: "/series.jpg",
+    backdropPath: null, seasons: [{ seasonNumber: 0, name: "合成特别篇", episodeCount: 1, posterPath: null }] });
+  await cache(["episode", "781", 0, 1, "zh-CN"], { seriesId: "781", locale: "zh-CN", seasonNumber: 0, episodeNumber: 1,
+    name: "合成影视库单集", airDate: null, overview: "缓存中的单集简介" });
+  await cache(["search", { query: "候选", lang: "zh-CN" }, 1], { locale: "zh-CN",
+    results: [{ seriesId: "782", name: "仅有候选的合成剧", originalName: "Candidate only" }] });
   return db;
 }
 
@@ -67,7 +78,7 @@ globalThis.fetch = async (input, init) => {
       failFirstStore = false;
       return new Response(null, { status: 503 });
     }
-    if (params.some((param) => ["303", "%synthetic-db-error%", "50001"].includes(param))) return new Response(null, { status: 503 });
+    if (params.some((param) => ["303", "%synthetic-db-error%", "50001", '["series",2,"50001","zh-CN"]'].includes(param))) return new Response(null, { status: 503 });
     const db = await (database ??= openDb());
     const rawText = (value) => value;
     const result = await db.query(query, params, {

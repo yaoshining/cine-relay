@@ -44,8 +44,25 @@ test('catalog distinguishes an empty result from a database outage', () => {
   const empty = renderToStaticMarkup(<Catalog filters={filters} result={{ entries: [], hasNext: false }}/>);
   const unavailable = renderToStaticMarkup(<Catalog filters={filters} result={null}/>);
   assert.match(empty, /没有匹配的缓存记录/);
-  assert.match(unavailable, /暂时无法读取电影缓存/);
+  assert.match(unavailable, /暂时无法读取影视缓存/);
   assert.doesNotMatch(unavailable, /没有匹配的缓存记录|海街晨光/);
+});
+
+test('catalog preserves filters and links details without inventing links for candidates', () => {
+  const details = { tmdbId: "7", locale: "zh-CN", posterPath: null, releaseDate: null, seasonNumber: null, episodeNumber: null, status: "fresh" } as const;
+  for (const view of ["grid", "list"]) {
+    const filters = parseCatalogParams({ q: "星空", kind: "episode", view, page: "2" });
+    const html = renderToStaticMarkup(<Catalog filters={filters} result={{ hasNext: true, entries: [
+      { ...details, title: "缓存单集", kind: "episode", seasonNumber: "0", episodeNumber: "1" },
+      { ...details, title: "只命中候选", kind: "series-candidate", tmdbId: "8" },
+    ] }}/>);
+    assert.match(html, /影视库/);
+    assert.ok(html.includes('/movies/tv/7/season/0/episode/1?lang=zh-CN'));
+    assert.match(html, /剧集搜索候选/);
+    assert.doesNotMatch(html, /href="\/movies\/tv\/8|href="\/movies\/8/);
+    assert.match(html, /kind=episode(?:&amp;view=list)?&amp;page=3/);
+    assert.match(html, /name="kind"/);
+  }
 });
 
 test('confirmed console views have their own routes and primary action hierarchy', () => {
