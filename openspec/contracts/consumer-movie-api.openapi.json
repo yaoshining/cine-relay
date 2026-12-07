@@ -637,6 +637,30 @@
                         "stale"
                       ]
                     },
+                    "posterPath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^\\/[a-zA-Z0-9_-]+\\.[a-zA-Z0-9]+$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TMDB 相对图片路径（如 /abc.jpg），不含域名；上游缺失、为空或路径无效时为 null。"
+                    },
+                    "backdropPath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^\\/[a-zA-Z0-9_-]+\\.[a-zA-Z0-9]+$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TMDB 相对图片路径（如 /abc.jpg），不含域名；上游缺失、为空或路径无效时为 null。"
+                    },
                     "seasons": {
                       "type": "array",
                       "items": {
@@ -654,12 +678,25 @@
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
+                          },
+                          "posterPath": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^\\/[a-zA-Z0-9_-]+\\.[a-zA-Z0-9]+$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TMDB 相对图片路径（如 /abc.jpg），不含域名；上游缺失、为空或路径无效时为 null。"
                           }
                         },
                         "required": [
                           "seasonNumber",
                           "name",
-                          "episodeCount"
+                          "episodeCount",
+                          "posterPath"
                         ],
                         "additionalProperties": false
                       }
@@ -673,6 +710,8 @@
                     "overview",
                     "locale",
                     "cache",
+                    "posterPath",
+                    "backdropPath",
                     "seasons"
                   ],
                   "additionalProperties": false
@@ -922,6 +961,18 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "stillPath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^\\/[a-zA-Z0-9_-]+\\.[a-zA-Z0-9]+$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TMDB 相对图片路径（如 /abc.jpg），不含域名；上游缺失、为空或路径无效时为 null。"
                     }
                   },
                   "required": [
@@ -932,7 +983,8 @@
                     "episodeNumber",
                     "name",
                     "overview",
-                    "airDate"
+                    "airDate",
+                    "stillPath"
                   ],
                   "additionalProperties": false
                 }
