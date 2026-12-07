@@ -13,8 +13,13 @@ const candidate = z.object({ seriesId, name: z.string(), originalName: z.string(
 const meta = { locale, cache: z.enum(['hit', 'refreshed', 'stale']) };
 export const searchResult = z.object({ searchId, locale, cache: z.enum(['hit', 'refreshed']), page: z.int().positive(), totalPages: count, totalResults: count, results: z.array(candidate) });
 export const confirmation = z.strictObject({ searchId, seriesId });
-export const seriesDetail = candidate.extend({ ...meta, seasons: z.array(z.object({ seasonNumber: count, name: z.string(), episodeCount: count })) });
-export const episodeDetail = z.object({ ...meta, seriesId, seasonNumber: count, episodeNumber: z.int().positive(), name: z.string(), overview: z.string().nullable(), airDate: z.iso.date().nullable() });
+export const tvImagePath = z.string().regex(/^\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$/).nullable()
+  .describe('TMDB 相对图片路径（如 /abc.jpg），不含域名；上游缺失、为空或路径无效时为 null。');
+export const seriesDetail = candidate.extend({
+  ...meta, posterPath: tvImagePath, backdropPath: tvImagePath,
+  seasons: z.array(z.object({ seasonNumber: count, name: z.string(), episodeCount: count, posterPath: tvImagePath })),
+});
+export const episodeDetail = z.object({ ...meta, seriesId, seasonNumber: count, episodeNumber: z.int().positive(), name: z.string(), overview: z.string().nullable(), airDate: z.iso.date().nullable(), stillPath: tvImagePath });
 
 const json = (s: z.ZodType) => ({ 'application/json': { schema: z.toJSONSchema(s) } });
 const param = (name: string, location: 'path'|'query'|'header', schema: z.ZodType, required = true) => ({name, in:location, required, schema:z.toJSONSchema(schema)});

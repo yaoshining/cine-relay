@@ -12,6 +12,12 @@ export async function admitRelayRequest(db: WriteDb, consumer: string) {
   return result.rows.length > 0;
 }
 export class TvConflict extends Error {}
+
+// v2 payloads always include image fields. Legacy rows expire under normal retention.
+const tvDetailCacheVersion = 2;
+export const tvSeriesCacheKey = (id:string, lang:string) => JSON.stringify(['series',tvDetailCacheVersion,id,lang]);
+export const tvEpisodeCacheKey = (id:string, season:number, episode:number, lang:string) =>
+  JSON.stringify(['episode',tvDetailCacheVersion,id,season,episode,lang]);
 // Keep the existing tv_cache table; resource keys isolate movies and TV.
 export async function cachedRelayResource<T extends object>(db:WriteDb, resource:string, load:()=>Promise<T>, ttl:(data:T)=>number, allowStale:boolean) {
   async function read(){const {rows}=await db.execute(sql`select payload, expires_at>now() as fresh, purge_after>now() as retained from public.tv_cache where resource=${resource}`);return rows[0];}
