@@ -21,6 +21,13 @@ npm run dev -- --hostname 127.0.0.1
 
 打开 `http://localhost:3000`。受邀登录后可从左侧导航进入各管理页面；组件验收页在 `/design-system`。本地检查：`npm run lint`、`npm run typecheck`、`npm test`、`npm run build`。
 
+## Inngest 定时任务
+
+- **生产**：剧集缓存维护每 10 分钟运行，小时级同步扫描仍由 `CINERELAY_SYNC_SCHEDULER=1` 控制。
+- **普通 Vercel Preview**：不注册这两个定时任务；手动触发的测试和回填仍可用。
+- **staging**：仅在 Vercel 的 Preview 环境给 `staging` 分支设置 `CINERELAY_STAGING_CRONS=1` 后才启用剧集维护。需要小时级扫描时，再对同一分支启用 `CINERELAY_SYNC_SCHEDULER=1`。使用 staging 对应的数据库和 Inngest 环境，重部署后确认函数列表；不要设置全局 Preview 变量。
+- **已有旧 Preview**：部署新代码不会停止旧部署上的定时任务。在 Inngest 的 Environments 中归档不再使用的分支，保留生产及 staging。
+
 ## 项目规范与进度
 
 接口契约、同步行为及实施进度见 [CineRelay MVP OpenSpec 变更](openspec/changes/establish-cinerelay-mvp/)。本地启动后可打开 [/docs/api](http://localhost:3000/docs/api) 查看详情 API；生产联调尚未完成。
