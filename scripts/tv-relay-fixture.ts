@@ -1,7 +1,8 @@
 // 只在开发者主动运行此脚本时启动；不导入生产路由、凭据或数据库。
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
-import { confirmation, episodeDetail, locale, normalizeTitle, searchId, searchParams, searchResult, seriesDetail } from '../src/lib/consumer/tv-contract';
+import { confirmation, episodeDetail, locale, normalizeTitle, searchId, searchParams, searchResult, searchResultWithImages, seriesDetail } from '../src/lib/consumer/tv-contract';
+import { searchResourceKey, wantsSearchImages } from '../src/lib/consumer/search-images';
 
 const rows = ['2023','2025'].map((year,i)=>({seriesId:String(910001+i),name:'星港档案',originalName:`Star Harbour ${year}`,firstAirDate:`${year}-01-01`,overview:'合成联调数据。'}));
 export function fixtureServer() {
@@ -17,7 +18,7 @@ export function fixtureServer() {
       if(req.method==='GET'&&pathname==='/api/v1/search/tv') {
         const sid=searchId.safeParse(req.headers['x-search-id']);
         const parsed=searchParams.safeParse({query:normalizeTitle(q.get('query')??''),lang:q.get('lang')??undefined,first_air_date_year:q.has('first_air_date_year')?Number(q.get('first_air_date_year')):undefined,page:q.has('page')?Number(q.get('page')):undefined});
-        if(!sid.success||!parsed.success)return error(400,'invalid_request');
+        if(!sid.success||!parsed.success||[...q.keys()].some(name=>name!=='images'&&(!['query','lang','first_air_date_year','page'].includes(name)||q.getAll(name).length!==1)))return error(400,'invalid_request');
         const {query,lang,first_air_date_year:year,page}=parsed.data;
         const key=JSON.stringify([query,lang,year]);const session=sessions.get(sid.data.toLowerCase())??{key,shown:new Set<string>()};
         if(session.key!==key)return error(409,'conflict');
@@ -25,7 +26,9 @@ export function fixtureServer() {
         // 每页一个候选，方便下游测试翻页、歧义与候选确认。
         const results=matches.slice(page-1,page); for(const row of results)session.shown.add(row.seriesId);
         sessions.set(sid.data.toLowerCase(),session);
-        return send(200,searchResult.parse({searchId:sid.data,locale:lang,cache:cache(key+':'+page),page,totalPages:matches.length,totalResults:matches.length,results}));
+        const images=wantsSearchImages(q);
+        const data={searchId:sid.data,locale:lang,cache:cache(searchResourceKey([key,page],images)),page,totalPages:matches.length,totalResults:matches.length,results};
+        return send(200,images?searchResultWithImages.parse({...data,results:results.map(row=>({...row,posterPath:row.seriesId==='910001'?'/fixture-poster.jpg':null}))}):searchResult.parse(data));
       }
       if(req.method==='POST'&&pathname==='/api/v1/search/tv/confirm') {
         let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>2048)return error(400,'invalid_request');}

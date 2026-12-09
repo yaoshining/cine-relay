@@ -4,7 +4,7 @@ import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { movieSearch } from "../src/lib/consumer/movie-search";
-import { movieSearchResult } from "../src/lib/consumer/movie-search-contract";
+import { movieSearchResult, movieSearchResultWithImages } from "../src/lib/consumer/movie-search-contract";
 import { issueConsumerKey } from "../src/lib/db/consumer-keys";
 import { withTmdbPermit } from "../src/lib/db/tmdb-gate";
 import { TmdbRequestError } from "../src/lib/tmdb/movie-client";
@@ -75,7 +75,9 @@ test("电影搜索：真实 SQL 验证命中、空结果、隔离、并发、配
   const first = await running;
   assert.equal(first.status, 200);
   assert.equal(first.headers.get("cache-control"), "private, no-store");
-  const result = movieSearchResult.parse(await first.json());
+  const raw = await first.json();
+  const result = movieSearchResult.parse(raw);
+  assert.deepEqual(raw, result);
   assert.equal(result.cache, "refreshed");
   assert.equal(result.totalPages, 2);
   assert.deepEqual(result.results, [
@@ -133,4 +135,55 @@ test("电影搜索：真实 SQL 验证命中、空结果、隔离、并发、配
   for (const table of ["movies", "movie_localizations", "tv_search_operations"]) {
     assert.equal((await pg.query(`select 1 from public.${table}`)).rows.length, 0);
   }
+});
+
+test("电影搜索海报：独立回源与命中，非法海报不影响候选或旧缓存", async (t) => {
+  const pg = new PGlite();
+  t.after(() => pg.close());
+  for (const file of (await readdir("db/migrations")).filter(file => file.endsWith(".sql")).sort()) {
+    await pg.exec(await readFile(`db/migrations/${file}`, "utf8"));
+  }
+  const db = drizzle(pg);
+  const key = await issueConsumerKey(db, "海报合成测试", "11");
+  assert.ok(key);
+  const parts = ["movie-search", "海报", null, "zh-CN", 1];
+  const old = { locale: "zh-CN", page: 1, totalPages: 1, totalResults: 1, results: [
+    { tmdbId: "999", title: "旧缓存", originalTitle: "Legacy", releaseDate: null, overview: null },
+  ] };
+  await pg.query("insert into public.tv_cache(resource,payload,expires_at,purge_after) values($1,$2,now()+interval '1 day',now()+interval '1 day')",
+    [JSON.stringify(parts), JSON.stringify(old)]);
+  const cases = [{ poster_path: "/Poster_2-0.jpg" }, {}, ...[
+    null, "", 42, {}, "poster.jpg", "https://image.tmdb.org/a.jpg", "//image.tmdb.org/a.jpg",
+    "/dir/a.jpg", "/../a.jpg", "/a.jpg?size=1", "/a.jpg#hash", "/%61.jpg", "/a.jpg\n",
+  ].map(poster_path => ({ poster_path }))];
+  let calls = 0;
+  const ask = (suffix = "") => movieSearch(new Request("http://localhost/api/v1/search/movie?query=海报" + suffix, {
+    headers: { Authorization: "Bearer " + key.token },
+  }), () => db, () => async (path, params) => {
+    calls++;
+    assert.equal(path, "/search/movie");
+    assert.equal(params.has("images"), false);
+    return { page: 1, total_pages: 1, total_results: cases.length,
+      results: cases.map((image, i) => ({ ...listedMovie, id: i + 1, ...image })) };
+  });
+
+  assert.deepEqual(await (await ask()).json(), { ...old, cache: "hit" });
+  for (const cache of ["refreshed", "hit"]) {
+    const response = await ask("&images=1");
+    assert.equal(response.status, 200);
+    const result = movieSearchResultWithImages.parse(await response.json());
+    assert.equal(result.cache, cache);
+    assert.deepEqual(result.results.map(candidate => candidate.tmdbId), cases.map((_, i) => String(i + 1)));
+    assert.deepEqual(result.results.map(candidate => candidate.posterPath), ["/Poster_2-0.jpg", ...cases.slice(1).map(() => null)]);
+  }
+  for (const suffix of ["", "&images=2", "&images=", "&images=1&images=1", "&images=1&images=0"]) {
+    const response = await ask(suffix);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ...old, cache: "hit" });
+  }
+  assert.equal((await ask("&images=1&page=1&page=2")).status, 400);
+  assert.equal(calls, 1);
+  const rows = (await pg.query<{ resource: string, payload: unknown }>("select resource, payload from public.tv_cache")).rows;
+  assert.deepEqual(rows.map(row => row.resource).sort(), [JSON.stringify(parts), JSON.stringify([...parts, "poster-v1"])].sort());
+  assert.deepEqual(rows.find(row => row.resource === JSON.stringify(parts))?.payload, old);
 });

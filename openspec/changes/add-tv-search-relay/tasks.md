@@ -13,6 +13,8 @@
 - [x] 2.3 同步 Zod / OpenAPI、仓库契约和 Scalar，提供 VidAll 解析文件名、选择候选、保存绑定、单集复用的脱敏示例。
 
 ## 3. 热门预取与验收
+
+- [ ] 3.2.6 恢复生产剧集搜索回源并复验。2026-12-09 22:04:26（UTC+8），请求 `9ksnd-1796825066431-2b5be88d3393` 返回 503，Vercel 运行日志确认 `TmdbRequestError: unauthorized`。生产部署 `main@c5aafa0` 同时带有 `TMDB_KEY_ENCRYPTION_KEY` 和 `TMDB_READ_TOKEN`，前者存在时不回退至后者。只读核对 Neon `main/cine_relay`：凭据池 0 条；生产角色 `cinerelay_production_app` 缺少 `tmdb_credentials` 的 `INSERT (id, name, encrypted_token)` 和 `UPDATE (last_error, last_checked_at)`，但已有写入成功审计所需的列权限。管理员后台添加失败与这组权限缺失一致，重复提交不会恢复。经维护者确认，已在生产执行 `db/permissions/production-tmdb-credentials.sql`，仅授予上述两组列权限。隔离回归通过；生产应用角色成功执行合成录入、审计和健康回写，凭据及审计均已回滚并确认无残留，开关修改及删除仍无权限，未改环境变量或部署。池仍为空；待管理员安全录入已验证的 TMDB API Read Access Token，再通过正式域验收冷查 `200 refreshed`、重复请求 `200 hit`。
 - [x] 3.1 实现按确认热度、语言、预算择优调度、幂等写库及过期数据清理；开关默认关闭，验证高热优先、低预算停派、429 冷却、不抓取全季。
 - [x] 3.2.1 固定 staging（`823ecb2`）已在独立 `cinerelay-staging` 分支事务应用 0008 并授予 TV 表最小运行权限。使用临时 Bearer 对真实 TMDB 验证：搜索首次 refreshed、同查询后续 hit；同一次搜索重试未多计，3 个搜索标识确认同一候选后统计为 3 搜索／3 确认，非法改选 409。剧集含季摘要与指定单集各自 refreshed → hit；同小时共享闸门计数从 1 到 3，4 次详情请求只回源 2 次。已撤销测试凭据、核对原 Bearer 返回 401、有效凭据归零并回收临时签发／撤销列权限。未改生产或要求 VidAll 参与。
 - [x] 3.2.2 云端预取验收通过：仅对 staging Preview 临时启用剧集预取；确认 Inngest staging 已同步该构建。3 次确认的同剧同语言组合原先没有剧集详情，云端 `tv-maintenance` 运行 `01M8FCVBWXE6K34JNRHJ4CP96Q` Completed；隔离库新增该语言的剧集详情（含 6 个季摘要），单集缓存数仍为 1，共享小时请求数 3 → 4。未改生产、未批抓单集。已删除临时分支开关，通过后续 staging 部署恢复仅维护模式。

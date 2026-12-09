@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { tmdbImagePath } from "../consumer/search-images";
 import type { movieSearchInput } from "../consumer/movie-search-contract";
 import { TmdbRequestError, type createTmdbTransport } from "./movie-client";
 import { tmdbIdSchema, tmdbReleaseDateSchema } from "./movie-selection";
@@ -14,6 +15,7 @@ const listing = z.object({
     release_date: tmdbReleaseDateSchema.or(z.literal("")).nullish(),
     overview: z.string().nullish(),
     adult: z.boolean().nullish(),
+    poster_path: z.unknown().optional().transform(value => tmdbImagePath.safeParse(value).data ?? null),
   })).max(100),
 });
 
@@ -43,6 +45,7 @@ export async function searchTmdbMovies(request: ReturnType<typeof createTmdbTran
       originalTitle: movie.original_title,
       releaseDate: movie.release_date || null,
       overview: movie.overview || null,
+      posterPath: movie.poster_path,
     })),
   };
 }
