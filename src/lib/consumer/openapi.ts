@@ -1,4 +1,5 @@
-import { movieSearchInput, movieSearchResult } from "./movie-search-contract";
+import { movieSearchInput, movieSearchResult, movieSearchResultWithImages } from "./movie-search-contract";
+import { searchImagesParameter } from "./search-images";
 import { tvPaths } from "./tv-contract";
 import { z } from "zod";
 
@@ -44,9 +45,10 @@ export const consumerOpenApi = {
           { in: "query", name: "primary_release_year", description: "电影首映年份。", schema: z.toJSONSchema(movieSearchInput.shape.primary_release_year.unwrap()) },
           { in: "query", name: "lang", schema: z.toJSONSchema(movieSearchInput.shape.lang) },
           { in: "query", name: "page", schema: z.toJSONSchema(movieSearchInput.shape.page) },
+          searchImagesParameter,
         ],
         responses: {
-          200: { description: "有序候选、分页与缓存状态。", content: media(z.toJSONSchema(movieSearchResult)) },
+          200: { description: "有序候选、分页与缓存状态。", content: media(z.toJSONSchema(z.union([movieSearchResultWithImages, movieSearchResult]))) },
           400: failure("invalid_request", "搜索参数无效。"),
           401: { ...failure("unauthorized", "缺少有效服务端凭据。"), headers: { "WWW-Authenticate": { schema: { type: "string", const: "Bearer" } } } },
           429: { ...failure("rate_limited", "电影搜索与剧集接口共用的应用请求额度已耗尽。"), headers: { "Retry-After": retryAfter } },

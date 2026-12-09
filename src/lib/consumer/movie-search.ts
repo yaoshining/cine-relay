@@ -3,7 +3,8 @@ import type { WriteDb } from "../db/sync-runs";
 import { admitRelayRequest, cachedRelayResource } from "../db/tv-relay";
 import { TmdbRequestError, type createTmdbTransport } from "../tmdb/movie-client";
 import { searchTmdbMovies } from "../tmdb/movie-search-client";
-import { movieSearchInput } from "./movie-search-contract";
+import { movieSearchCandidate, movieSearchInput } from "./movie-search-contract";
+import { searchResourceKey, wantsSearchImages } from "./search-images";
 import { normalizeTitle } from "./tv-contract";
 
 const headers = { "Cache-Control": "private, no-store" };
@@ -35,6 +36,7 @@ export async function movieSearch(
 
     const query = new URL(request.url).searchParams;
     for (const name of query.keys()) {
+      if (name === "images") continue;
       if (!names.has(name) || query.getAll(name).length > 1) return failure(400, "invalid_request");
     }
     const input = movieSearchInput.safeParse({
@@ -45,9 +47,12 @@ export async function movieSearch(
     });
     if (!input.success) return failure(400, "invalid_request");
     const { query: title, primary_release_year: year, lang, page } = input.data;
-    const key = JSON.stringify(["movie-search", title, year ?? null, lang, page]);
-    const result = await cachedRelayResource(db, key, () => searchTmdbMovies(transport(), input.data),
-      (data) => data.results.length ? 86_400 : 600, false);
+    const images = wantsSearchImages(query);
+    const key = searchResourceKey(["movie-search", title, year ?? null, lang, page], images);
+    const result = await cachedRelayResource(db, key, async () => {
+      const data = await searchTmdbMovies(transport(), input.data);
+      return images ? data : { ...data, results: data.results.map(candidate => movieSearchCandidate.parse(candidate)) };
+    }, (data) => data.results.length ? 86_400 : 600, false);
     return Response.json({ ...result.data, cache: result.cache }, { headers });
   } catch (error) {
     const retryAt = error instanceof TmdbRequestError ? error.retryAt : null;
