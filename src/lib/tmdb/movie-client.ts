@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseTmdbCredits } from "./credits";
 import type { MovieLocale } from "../db/schema";
 import {
   tmdbGenreSchema, tmdbIdSchema, tmdbOriginalLanguageSchema, tmdbReleaseDateSchema, type MovieSelection,
@@ -30,6 +31,7 @@ const text = z.string().trim().refine((value) => !value.includes("\0")).nullish(
   .transform((value) => value || null);
 const detailSchema = z.object({
   id: tmdbIdSchema,
+  credits: z.unknown().optional(),
   title: text,
   original_title: text,
   overview: text,
@@ -126,7 +128,7 @@ export function createTmdbMovieClient(token: string, request: typeof fetch = fet
 
     async detail(id: number, locale: MovieLocale) {
       if (!tmdbIdSchema.safeParse(id).success) throw new TmdbRequestError("invalid_response");
-      const result = detailSchema.safeParse(await requestJson(`/movie/${id}`, new URLSearchParams({ language: locale })));
+      const result = detailSchema.safeParse(await requestJson(`/movie/${id}`, new URLSearchParams({ language: locale, append_to_response: "credits" })));
       if (!result.success || result.data.id !== id) throw new TmdbRequestError("invalid_response");
       const detail = result.data;
       const title = detail.title ?? detail.original_title;
@@ -143,6 +145,7 @@ export function createTmdbMovieClient(token: string, request: typeof fetch = fet
         overview: detail.overview,
         posterPath: detail.poster_path && /^\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$/.test(detail.poster_path) ? detail.poster_path : null,
         fetchedAt: new Date(now()).toISOString(),
+        credits: parseTmdbCredits(detail.credits),
         titleProvided: detail.title !== null,
         overviewProvided: detail.overview !== null,
       };

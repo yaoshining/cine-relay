@@ -7,8 +7,8 @@ import * as schema from "../src/lib/db/schema";
 import { authorizeConsumer, issueConsumerKey, listConsumerKeys, revokeConsumerKey } from "../src/lib/db/consumer-keys";
 import { withTmdbPermit } from "../src/lib/db/tmdb-gate";
 import { movieDetail } from "../src/lib/consumer/movie-detail";
-import { consumerMovieSchema } from "../src/lib/consumer/openapi";
-import { TmdbRequestError } from "../src/lib/tmdb/movie-client";
+import { consumerMovieWithCreditsSchema, consumerMovieSchema } from "../src/lib/consumer/openapi";
+import { createTmdbMovieClient, TmdbRequestError } from "../src/lib/tmdb/movie-client";
 import { openCredential, parsePoolKey, sealCredential } from "../src/lib/tmdb/credential-crypto";
 
 test("pool credentials use randomized authenticated encryption bound to their row", () => {
@@ -88,7 +88,7 @@ async function verifyDetailRole(t: test.TestContext, environment: string, role: 
     calls++;
     return { tmdbId: 70, locale: "zh-CN" as const, title: "合成电影", originalTitle: null, originalLanguage: null,
       releaseDate: null, runtimeMinutes: null, genreIds: [], overview: null, posterPath: null,
-      fetchedAt: new Date().toISOString(), titleProvided: true, overviewProvided: false };
+      fetchedAt: new Date().toISOString(), titleProvided: true, overviewProvided: false, credits: { cast: [], crew: [] } };
   } });
   for (const cache of ["refreshed", "hit"]) {
     const response = await movieDetail(db, 70n, "zh-CN", client);
@@ -136,27 +136,99 @@ test("external keys and exact cache lifecycle; concurrent misses do not duplicat
     await pending;
     return { tmdbId: 10, locale: "zh-CN" as const, title: "合成新片", originalTitle: null, originalLanguage: null,
       releaseDate: null, runtimeMinutes: null, genreIds: [], overview: null, posterPath: null,
-      fetchedAt: new Date(time).toISOString(), titleProvided: true, overviewProvided: false };
+      fetchedAt: new Date(time).toISOString(), titleProvided: true, overviewProvided: false, credits: { cast: [], crew: [] } };
   }});
-  const first = movieDetail(db, 10n, "zh-CN", client, () => time);
+  const first = movieDetail(db, 10n, "zh-CN", client, { now: () => time });
   await fetching;
   try {
-    assert.equal((await movieDetail(db, 10n, "zh-CN", client, () => time)).status, 503);
+    assert.equal((await movieDetail(db, 10n, "zh-CN", client, { now: () => time })).status, 503);
   } finally { unblock(); }
   const result = await first;
   assert.equal(result.status, 200);
   assert.equal(consumerMovieSchema.parse(await result.json()).cache, "refreshed");
   assert.equal(fetchCount, 1);
-  const valid = await movieDetail(db, 10n, "zh-CN", () => { throw Error("Must not reach upstream"); }, () => time);
+  const valid = await movieDetail(db, 10n, "zh-CN", () => { throw Error("Must not reach upstream"); }, { now: () => time });
   assert.equal(consumerMovieSchema.parse(await valid.json()).cache, "hit");
 
   const retryAt = new Date(Date.now() + 60000).toISOString();
   await assert.rejects(withTmdbPermit(db, async () => { throw new TmdbRequestError("rate_limited", retryAt); }), { code: "rate_limited" });
   const blocked = () => ({ detail: async () => withTmdbPermit(db, async () => { throw Error("Must respect shared cooldown"); }) });
-  const stale = await movieDetail(db, 10n, "zh-CN", blocked, () => time + 7 * 86400000);
+  const stale = await movieDetail(db, 10n, "zh-CN", blocked, { now: () => time + 7 * 86400000 });
   assert.equal(consumerMovieSchema.parse(await stale.json()).cache, "stale");
-  assert.equal((await movieDetail(db, 10n, "zh-CN", blocked, () => time + 30 * 86400000)).status, 503);
+  assert.equal((await movieDetail(db, 10n, "zh-CN", blocked, { now: () => time + 30 * 86400000 })).status, 503);
   await pg.exec("UPDATE public.movies SET removed_at = now() WHERE tmdb_id = 10");
-  assert.equal((await movieDetail(db, 10n, "en-US", client, () => time)).status, 404);
+  assert.equal((await movieDetail(db, 10n, "en-US", client, { now: () => time })).status, 404);
   assert.equal(fetchCount, 1);
+});
+
+test("movie credits backfill a fresh legacy row; subsequent opt-in hits include cached credits only", async (t) => {
+  const pg = new PGlite();
+  t.after(() => pg.close());
+  for (const file of (await readdir("db/migrations")).filter(x => x.endsWith(".sql")).sort()) {
+    await pg.exec(await readFile("db/migrations/" + file, "utf8"));
+  }
+  await pg.exec(`
+    insert into movies(tmdb_id) values (70);
+    insert into movie_localizations(tmdb_id,locale,title,fetched_at,expires_at,purge_after)
+    values (70,'zh-CN','旧缓存','2026-01-01Z','2026-01-08Z','2026-01-31Z');
+  `);
+  const db = drizzle(pg, { schema });
+  const now = () => Date.UTC(2026, 0, 2);
+  let calls = 0;
+  const client = createTmdbMovieClient("synthetic", async (input) => {
+    calls++;
+    const url = new URL(String(input));
+    assert.match(url.pathname, /^\/3\/movie\/(70|71)$/);
+    assert.equal(url.searchParams.get("append_to_response"), "credits");
+    assert.equal(url.searchParams.get("language"), "zh-CN");
+    const id = Number(url.pathname.split("/").at(-1));
+    return Response.json({ id, title: "合成电影", genres: [], credits: id === 71 ? null : {
+      cast: [
+        { id: 21, name: "演员乙", character: "乙", order: 2, profile_path: "https://example.test/a.jpg" },
+        null, { id: "bad", name: "忽略", character: "", order: 0 },
+        { id: 24, name: "含\u0000非法字符", character: "", order: 0 },
+        { id: 25, name: "无配对代理项", character: "\ud800", order: 0 },
+        { id: 20, name: "演员甲", character: "甲", order: 1, profile_path: "/cast.jpg" },
+      ],
+      crew: [
+        { id: 23, name: "忽略", job: "Stunts", department: "Crew" },
+        { id: 22, name: "编剧", job: "Screenplay", department: "Writing", profile_path: "" },
+      ],
+    }});
+  }, now);
+  const read = async (includeCredits: boolean, id = 70n) => {
+    const response = await movieDetail(db, id, "zh-CN", () => client, { now, includeCredits });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const oldKeys = ["tmdbId", "locale", "title", "originalTitle", "overview", "posterPath", "releaseDate", "genreIds",
+    "originalLanguage", "runtimeMinutes", "fetchedAt", "expiresAt", "cache", "stale"].sort();
+  const old = await read(false);
+  assert.deepEqual(Object.keys(old).sort(), oldKeys);
+  assert.equal(old.title, "旧缓存");
+  assert.equal(calls, 0);
+  assert.equal((await movieDetail(db, 70n, "zh-CN", () => null, { now, includeCredits: true })).status, 503);
+  const expected = {
+    cast: [
+      { id: 20, name: "演员甲", character: "甲", order: 1, profilePath: "/cast.jpg" },
+      { id: 21, name: "演员乙", character: "乙", order: 2, profilePath: null },
+    ],
+    crew: [{ id: 22, name: "编剧", job: "Screenplay", department: "Writing", profilePath: null }],
+  };
+  for (const cache of ["refreshed", "hit"]) {
+    const raw = await read(true);
+    assert.deepEqual(Object.keys(raw).sort(), [...oldKeys, "credits"].sort());
+    const body = consumerMovieWithCreditsSchema.parse(raw);
+    assert.equal(body.title, "合成电影");
+    assert.equal(body.cache, cache);
+    assert.deepEqual(body.credits, expected);
+  }
+  assert.deepEqual(Object.keys(await read(false)).sort(), oldKeys);
+  assert.equal(calls, 1);
+  for (const cache of ["refreshed", "hit"]) {
+    const { credits, cache: actual } = await read(true, 71n);
+    assert.deepEqual(credits, { cast: [], crew: [] });
+    assert.equal(actual, cache);
+  }
+  assert.equal(calls, 2);
 });

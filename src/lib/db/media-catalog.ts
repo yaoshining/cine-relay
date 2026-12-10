@@ -3,7 +3,7 @@ import { episodeDetail, seriesDetail } from "../consumer/tv-contract";
 import { catalogPageSize, maxCatalogPage, parseTmdbId, type CacheState, type CatalogFilters, type MediaKind, type TvCatalogKey } from "../movie-catalog";
 import type { MovieLocale } from "./schema";
 import type { WriteDb } from "./sync-runs";
-import { tvDetailCacheVersion, tvEpisodeCacheKey, tvSeriesCacheKey } from "./tv-relay";
+import { tvDetailCacheVersion, tvEpisodeCacheKey, tvSeriesCacheKey, tvSeriesCreditsCacheVersion } from "./tv-relay";
 
 type CatalogDb = Pick<WriteDb, "execute">;
 
@@ -66,7 +66,8 @@ export async function listMediaCatalog(db: CatalogDb, filters: CatalogFilters, a
         and c.payload->>'locale' in ('zh-CN', 'en-US')
         ${filters.locale ? sql`and c.payload->>'locale' = ${filters.locale}` : sql``}
         ${id !== null ? sql`and c.payload->>'seriesId' = ${id.toString()}` : sql``}
-        and c.resource in (concat('["', prefix.legacy, suffix.key), concat('["', prefix.versioned, suffix.key))
+        and (c.resource in (concat('["', prefix.legacy, suffix.key), concat('["', prefix.versioned, suffix.key))
+          or (k.kind = 'series' and c.resource = concat('["series",', ${tvSeriesCreditsCacheVersion}::int, ',', suffix.key)))
         and ((k.kind = 'series' and jsonb_typeof(c.payload->'seasons') = 'array')
           or (k.kind = 'episode' and jsonb_typeof(c.payload->'seasonNumber') = 'number'
           and jsonb_typeof(c.payload->'episodeNumber') = 'number'
@@ -131,8 +132,9 @@ export async function readTvCatalogDetail(db: CatalogDb, key: TvCatalogKey, asOf
     : [kind, seriesId, key.seasonNumber, key.episodeNumber, locale]);
   const versioned = kind === "series" ? tvSeriesCacheKey(seriesId, locale)
     : tvEpisodeCacheKey(seriesId, key.seasonNumber, key.episodeNumber, locale);
+  const creditsKey = kind === "series" ? tvSeriesCacheKey(seriesId, locale, true) : null;
   const { rows } = await db.execute(sql`select payload, expires_at::text as "expiresAt", purge_after::text as "purgeAfter",
-    ${statusAt(asOf)} as status from public.tv_cache where resource in (${versioned}, ${legacy}) and payload is not null
+    ${statusAt(asOf)} as status from public.tv_cache where resource in (${versioned}, ${legacy}, ${creditsKey}) and payload is not null
     order by tv_cache.expires_at desc, (resource = ${versioned}) desc limit 1`);
   const row = rows[0];
   if (!row || typeof row.expiresAt !== "string" || typeof row.purgeAfter !== "string") return null;

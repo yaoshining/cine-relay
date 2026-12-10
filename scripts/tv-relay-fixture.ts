@@ -1,7 +1,9 @@
 // 只在开发者主动运行此脚本时启动；不导入生产路由、凭据或数据库。
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
-import { confirmation, episodeDetail, locale, normalizeTitle, searchId, searchParams, searchResult, searchResultWithImages, seriesDetail } from '../src/lib/consumer/tv-contract';
+import { confirmation, episodeDetail, locale, normalizeTitle, searchId, searchParams, searchResult, searchResultWithImages, seriesDetail, seriesDetailWithCredits } from '../src/lib/consumer/tv-contract';
+import { wantsDetailCredits } from '../src/lib/consumer/detail-credits';
+import { tvSeriesCacheKey } from '../src/lib/db/tv-relay';
 import { searchResourceKey, wantsSearchImages } from '../src/lib/consumer/search-images';
 
 const rows = ['2023','2025'].map((year,i)=>({seriesId:String(910001+i),name:'星港档案',originalName:`Star Harbour ${year}`,firstAirDate:`${year}-01-01`,overview:'合成联调数据。'}));
@@ -40,10 +42,19 @@ export function fixtureServer() {
       const path=/^\/api\/v1\/tv\/([1-9]\d*)(?:\/season\/(0|[1-9]\d*)\/episode\/(0|[1-9]\d*))?$/.exec(pathname);
       if(req.method!=='GET'||!path)return error(404,'not_found');
       if(path[3]==='0')return error(400,'invalid_request');
+      if([...q.keys()].some(name=>!(name==='lang'&&q.getAll(name).length===1)&&!(name==='credits'&&!path[2])))return error(400,'invalid_request');
       const lang=locale.parse(q.get('lang')??'zh-CN');const row=rows.find(r=>r.seriesId===path[1]);if(!row)return error(404,'not_found');
       const hasImages=row.seriesId==='910001';
       const seasons=[{seasonNumber:0,name:'特别篇',episodeCount:1,posterPath:null},{seasonNumber:1,name:'第一季',episodeCount:6,posterPath:hasImages?'/fixture-season.jpg':null}];
-      if(!path[2])return send(200,seriesDetail.parse({...row,seasons,posterPath:hasImages?'/fixture-poster.jpg':null,backdropPath:hasImages?'/fixture-backdrop.jpg':null,locale:lang,cache:cache(pathname+lang)}));
+      if(!path[2]){
+        const includeCredits=wantsDetailCredits(q);
+        const detail={...row,seasons,posterPath:hasImages?'/fixture-poster.jpg':null,backdropPath:hasImages?'/fixture-backdrop.jpg':null,locale:lang,cache:cache(tvSeriesCacheKey(row.seriesId,lang,includeCredits))};
+        const credits=hasImages?{
+          cast:[{id:901001,name:'合成演员',character:'领航员',order:0,profilePath:'/fixture-profile.jpg'}],
+          crew:[{id:901002,name:'合成主创',job:'Creator',department:'Writing',profilePath:null}],
+        }:{cast:[],crew:[]};
+        return send(200,includeCredits?seriesDetailWithCredits.parse({...detail,credits}):seriesDetail.parse(detail));
+      }
       const seasonNumber=Number(path[2]),episodeNumber=Number(path[3]);if(!seasons.some(s=>s.seasonNumber===seasonNumber&&episodeNumber<=s.episodeCount))return error(404,'not_found');
       return send(200,episodeDetail.parse({seriesId:row.seriesId,seasonNumber,episodeNumber,name:`联调第 ${episodeNumber} 集`,overview:null,airDate:null,stillPath:hasImages&&seasonNumber===1?'/fixture-still.jpg':null,locale:lang,cache:cache(pathname+lang)}));
     } catch { return error(400,'invalid_request'); }

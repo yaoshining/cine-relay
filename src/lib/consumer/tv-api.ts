@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { wantsDetailCredits } from './detail-credits';
 import { consumerIdentity } from '../db/consumer-keys';
 import { admitRelayRequest, cachedRelayResource, recordTvSearch, confirmTv, TvConflict, tvSeriesCacheKey, tvEpisodeCacheKey } from '../db/tv-relay';
 import type { WriteDb } from '../db/sync-runs';
@@ -18,7 +19,7 @@ export async function tvApi(request:Request,action:TvAction,params:Record<string
     if(!await admitRelayRequest(db,consumer))return fail(429,'rate_limited',{'Retry-After':'60'});
     const q=new URL(request.url).searchParams;
     for(const name of q.keys()){
-      if(action==='search'&&name==='images')continue;
+      if((action==='search'&&name==='images')||(action==='series'&&name==='credits'))continue;
       if(q.getAll(name).length!==1||!(action==='search'?['lang','query','first_air_date_year','page']:action==='confirm'?[]:['lang']).includes(name))return fail(400,'invalid_request');
     }
     const lang=locale.parse(q.get('lang')??'zh-CN');
@@ -44,8 +45,14 @@ export async function tvApi(request:Request,action:TvAction,params:Record<string
     }
     const id=seriesId.parse(params.seriesId);
     if(action==='series'){
-      const r=await cachedRelayResource(db,tvSeriesCacheKey(id,lang),()=>upstream().series(id,lang),()=>604800,true);
-      return Response.json({...r.data,cache:r.cache},{headers});
+      const includeCredits=wantsDetailCredits(q);
+      const r=await cachedRelayResource(db,tvSeriesCacheKey(id,lang,includeCredits),async()=>{
+        const {credits,...detail}=await upstream().series(id,lang);
+        return {...detail,...(includeCredits?{credits}:{})};
+      },()=>604800,true);
+      const {credits,...detail}=r.data;
+      if(includeCredits&&!credits)return fail(503,'unavailable',{'Retry-After':'5'});
+      return Response.json({...detail,...(includeCredits?{credits}:{}),cache:r.cache},{headers});
     }
     const s=z.int().nonnegative().parse(integer(params.season)),e=z.int().positive().parse(integer(params.episode));
     const r=await cachedRelayResource(db,tvEpisodeCacheKey(id,s,e,lang),()=>upstream().episode(id,s,e,lang),()=>604800,true);return Response.json({...r.data,cache:r.cache},{headers});

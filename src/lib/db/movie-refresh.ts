@@ -44,11 +44,12 @@ export async function writeRefresh(db: WriteDb, token: string, movie: FetchedMov
         original_language = case when ${newer} then excluded.original_language else m.original_language end,
         runtime_minutes = case when ${newer} then excluded.runtime_minutes else m.runtime_minutes end
       returning tmdb_id, removed_at
-    ) insert into public.movie_localizations as l (tmdb_id,locale,title,overview,poster_path,fetched_at,expires_at,purge_after)
+    ) insert into public.movie_localizations as l (tmdb_id,locale,title,overview,poster_path,fetched_at,expires_at,purge_after,credits)
       select lease.tmdb_id,lease.locale,${movie.title},${movie.overview},${movie.posterPath},${movie.fetchedAt}::timestamptz,
-        ${movie.fetchedAt}::timestamptz + interval '168 hours',${movie.fetchedAt}::timestamptz + interval '720 hours'
+        ${movie.fetchedAt}::timestamptz + interval '168 hours',${movie.fetchedAt}::timestamptz + interval '720 hours',
+        ${movie.credits ? JSON.stringify(movie.credits) : null}::jsonb
       from lease join parent using (tmdb_id) where parent.removed_at is null
       on conflict (tmdb_id,locale) do update set title=excluded.title,overview=excluded.overview,poster_path=excluded.poster_path,
-        fetched_at=excluded.fetched_at,expires_at=excluded.expires_at,purge_after=excluded.purge_after
+        credits=coalesce(excluded.credits,l.credits), fetched_at=excluded.fetched_at,expires_at=excluded.expires_at,purge_after=excluded.purge_after
       where excluded.fetched_at > l.fetched_at`);
 }

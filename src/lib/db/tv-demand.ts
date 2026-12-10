@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { locale, seriesId } from '../consumer/tv-contract';
+import { locale, seriesDetail, seriesId } from '../consumer/tv-contract';
 import type { tvClient } from '../tmdb/tv-client';
 import { TmdbRequestError } from '../tmdb/movie-client';
 import { cachedRelayResource, tvSeriesCacheKey } from './tv-relay';
@@ -18,10 +18,11 @@ export async function maintainTv(db:WriteDb,client?:()=>ReturnType<typeof tvClie
   await db.execute(sql`delete from public.tv_search_operations where (consumer_id,search_id) in (select consumer_id,search_id from public.tv_search_operations where greatest(created_at,confirmed_at)<now()-interval '24 hours' order by created_at limit 2400) and greatest(created_at,confirmed_at)<now()-interval '24 hours'`);
   await db.execute(sql`delete from public.tv_cache where resource in (select resource from public.tv_cache where purge_after<=now() and (lease_until is null or lease_until<=now()) limit 500) and purge_after<=now() and (lease_until is null or lease_until<=now())`);
   if (!client) return {status:'cleaned'};
+  const legacyPayload = seriesDetail.omit({ cache: true });
   for(const row of await topConfirmed(db)){
     const id=seriesId.parse(row.id),lang=locale.parse(row.lang);
     try {
-      const r=await cachedRelayResource(db,tvSeriesCacheKey(id,lang),()=>client().series(id,lang),()=>604800,true);
+      const r=await cachedRelayResource(db,tvSeriesCacheKey(id,lang),async()=>legacyPayload.parse(await client().series(id,lang)),()=>604800,true);
       if(r.cache!=='hit')return {status:r.cache};
     } catch (error) {
       if (!(error instanceof TmdbRequestError && error.code==='not_found')) throw error;

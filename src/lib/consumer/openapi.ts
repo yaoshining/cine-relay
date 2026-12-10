@@ -1,5 +1,6 @@
 import { movieSearchInput, movieSearchResult, movieSearchResultWithImages } from "./movie-search-contract";
 import { searchImagesParameter } from "./search-images";
+import { creditsParameter, detailCredits } from "./detail-credits";
 import { tvPaths } from "./tv-contract";
 import { z } from "zod";
 
@@ -19,6 +20,7 @@ export const consumerMovieSchema = z.object({
   cache: z.enum(["hit", "refreshed", "stale"]),
   stale: z.boolean(),
 });
+export const consumerMovieWithCreditsSchema = consumerMovieSchema.extend({ credits: detailCredits });
 const media = (schema: object) => ({ "application/json": { schema } });
 const retryAfter = { description: "建议等待秒数。", schema: { type: "integer", minimum: 1 } };
 const failure = (error: string, description: string) => ({ description, content: media({
@@ -66,9 +68,10 @@ export const consumerOpenApi = {
           { in: "path", name: "tmdbId", required: true, description: "正整数 ID，按十进制字符串传输。",
             schema: { type: "string", pattern: "^[1-9][0-9]{0,18}$" } },
           { in: "query", name: "lang", schema: { type: "string", enum: ["zh-CN","en-US"], default: "zh-CN" } },
+          creditsParameter,
         ],
         responses: {
-          200: { description: "详情与缓存状态。", content: media(z.toJSONSchema(consumerMovieSchema)) },
+          200: { description: "详情与缓存状态。", content: media(z.toJSONSchema(consumerMovieWithCreditsSchema.partial({ credits: true }))) },
           400: failure("invalid_request", "ID 或语言参数无效。"),
           401: { ...failure("unauthorized", "缺少有效服务端凭据。"), headers: { "WWW-Authenticate": { schema: { type: "string", const: "Bearer" } } } },
           404: failure("not_found", "电影不存在或已下架。"),
