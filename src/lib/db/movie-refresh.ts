@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { movieLocalizations as loc, movies, type MovieLocale } from "./schema";
-import type { FetchedMovie } from "./backfill";
+import type { TmdbMovieClient } from "../tmdb/movie-client";
 import type { ReadDb, WriteDb } from "./sync-runs";
 
 export async function lookupMovie(db: ReadDb, id: bigint, locale: MovieLocale) {
@@ -24,7 +24,7 @@ export async function releaseRefresh(db: WriteDb, id: bigint, locale: MovieLocal
   await db.execute(sql`delete from public.movie_refresh_leases where tmdb_id = ${id.toString()}::bigint and locale = ${locale} and token = ${token}::uuid`);
 }
 
-export async function writeRefresh(db: WriteDb, token: string, movie: FetchedMovie) {
+export async function writeRefresh(db: WriteDb, token: string, movie: Awaited<ReturnType<TmdbMovieClient["detail"]>>) {
   const newer = sql`m.removed_at is null and excluded.updated_at > m.updated_at`;
   await db.execute(sql`
     with lease as (
@@ -44,12 +44,13 @@ export async function writeRefresh(db: WriteDb, token: string, movie: FetchedMov
         original_language = case when ${newer} then excluded.original_language else m.original_language end,
         runtime_minutes = case when ${newer} then excluded.runtime_minutes else m.runtime_minutes end
       returning tmdb_id, removed_at
-    ) insert into public.movie_localizations as l (tmdb_id,locale,title,overview,poster_path,fetched_at,expires_at,purge_after,credits)
+    ) insert into public.movie_localizations as l (tmdb_id,locale,title,overview,poster_path,fetched_at,expires_at,purge_after,credits,backdrop_path,backdrop_checked)
       select lease.tmdb_id,lease.locale,${movie.title},${movie.overview},${movie.posterPath},${movie.fetchedAt}::timestamptz,
         ${movie.fetchedAt}::timestamptz + interval '168 hours',${movie.fetchedAt}::timestamptz + interval '720 hours',
-        ${movie.credits ? JSON.stringify(movie.credits) : null}::jsonb
+        ${JSON.stringify(movie.credits)}::jsonb,${movie.backdropPath},true
       from lease join parent using (tmdb_id) where parent.removed_at is null
       on conflict (tmdb_id,locale) do update set title=excluded.title,overview=excluded.overview,poster_path=excluded.poster_path,
+        backdrop_path=excluded.backdrop_path,backdrop_checked=excluded.backdrop_checked,
         credits=coalesce(excluded.credits,l.credits), fetched_at=excluded.fetched_at,expires_at=excluded.expires_at,purge_after=excluded.purge_after
       where excluded.fetched_at > l.fetched_at`);
 }

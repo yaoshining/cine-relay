@@ -102,8 +102,18 @@ test("detail normalization keeps only known fields and original observation time
   const result = await client.detail(18, "en-US");
   assert.deepEqual(result, {
     tmdbId: 18, locale: "en-US", title: "合成标题", originalTitle: "Synthetic original", originalLanguage: "ja",
-    runtimeMinutes: null, releaseDate: null, genreIds: [18, 878], overview: "译文内容", posterPath: null,
+    runtimeMinutes: null, releaseDate: null, genreIds: [18, 878], overview: "译文内容", posterPath: null, backdropPath: null,
     fetchedAt: "2026-02-01T12:30:00.000Z", titleProvided: true, overviewProvided: true,
     credits: { cast: [], crew: [] },
   });
+});
+
+test("movie backdrop parsing accepts only TMDB relative paths and never fails on bad image fields", async () => {
+  for (const backdrop_path of [undefined, null, "", "https://image.tmdb.org/t/p/w780/abc.jpg",
+    "/nested/abc.jpg", "/abc.jpg?x=1", "/abc.jpg ", "/abc\u0000.jpg", {}, 123, "/Ab-0_C.JPG"]) {
+    const client = createTmdbMovieClient("synthetic", async () => detail(18, { backdrop_path, poster_path: 123 }));
+    const result = await client.detail(18, "en-US");
+    assert.equal(result.backdropPath, backdrop_path === "/Ab-0_C.JPG" ? backdrop_path : null);
+    assert.equal(result.posterPath, null);
+  }
 });

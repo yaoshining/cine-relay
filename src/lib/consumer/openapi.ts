@@ -1,5 +1,6 @@
 import { movieSearchInput, movieSearchResult, movieSearchResultWithImages } from "./movie-search-contract";
-import { searchImagesParameter } from "./search-images";
+import { searchImagesParameter, tmdbImagePath } from "./search-images";
+import { movieDetailImagesParameter } from "./movie-detail-images";
 import { creditsParameter, detailCredits } from "./detail-credits";
 import { tvPaths } from "./tv-contract";
 import { z } from "zod";
@@ -69,9 +70,11 @@ export const consumerOpenApi = {
             schema: { type: "string", pattern: "^[1-9][0-9]{0,18}$" } },
           { in: "query", name: "lang", schema: { type: "string", enum: ["zh-CN","en-US"], default: "zh-CN" } },
           creditsParameter,
+          movieDetailImagesParameter,
         ],
         responses: {
-          200: { description: "详情与缓存状态。", content: media(z.toJSONSchema(consumerMovieWithCreditsSchema.partial({ credits: true }))) },
+          200: { description: "详情与缓存状态。", content: media(z.toJSONSchema(consumerMovieWithCreditsSchema.extend({ backdropPath: tmdbImagePath })
+            .partial({ credits: true, backdropPath: true }))) },
           400: failure("invalid_request", "ID 或语言参数无效。"),
           401: { ...failure("unauthorized", "缺少有效服务端凭据。"), headers: { "WWW-Authenticate": { schema: { type: "string", const: "Bearer" } } } },
           404: failure("not_found", "电影不存在或已下架。"),

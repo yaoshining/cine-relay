@@ -12,7 +12,7 @@ import { backfillItems, createBackfill, createBackfillRetry, findBackfillRetry, 
 import { findMovieCache } from "../src/lib/db/movie-cache";
 import { createTmdbMovieClient } from "../src/lib/tmdb/movie-client";
 
-const migrations = ["0001_initial.sql", "0002_mvp_data_layer.sql", "0003_sync_sample_runs.sql", "0004_manual_sync_items.sql", "0007_incremental_schedule.sql", "0009_movie_credits.sql"];
+const migrations = ["0001_initial.sql", "0002_mvp_data_layer.sql", "0003_sync_sample_runs.sql", "0004_manual_sync_items.sql", "0007_incremental_schedule.sql", "0009_movie_credits.sql", "0010_movie_backdrop.sql"];
 function form() {
   const data = new FormData();
   for (const [key, value] of Object.entries({
@@ -112,7 +112,7 @@ test("manual backfill separates fetch and commit, preserves timestamps and retri
   await fixBackfillPlan(db, runId, [999], false);
   assert.deepEqual((await backfillItems(db, runId)).map((item) => item.tmdbId), [10n, 11n, 12n, 13n, 14n]);
 
-  const movie = { ...fixtureMovie(10), credits: { cast: [], crew: [] } };
+  const movie = { ...fixtureMovie(10), credits: { cast: [], crew: [] }, backdropPath: "/sync.jpg" };
   await markFetched(db, runId, movie);
   await pg.exec("ALTER TABLE public.movie_localizations ADD CHECK (title <> '合成同步电影')");
   await assert.rejects(storeFetchedMovie(db, runId, movie));
@@ -124,6 +124,8 @@ test("manual backfill separates fetch and commit, preserves timestamps and retri
   const stored = (await findMovieCache(db, 10n, "zh-CN"))!;
   assert.equal(stored.movie.runtimeMinutes, 110);
   assert.deepEqual(stored.localization.credits, movie.credits);
+  assert.equal(stored.localization.backdropPath, movie.backdropPath);
+  assert.equal(stored.localization.backdropChecked, true);
   assert.equal(stored.localization.fetchedAt, "2026-01-01 00:00:00.123+00");
   assert.equal(stored.localization.expiresAt, "2026-01-08 00:00:00.123+00");
   assert.equal(stored.localization.purgeAfter, "2026-01-31 00:00:00.123+00");
@@ -197,8 +199,8 @@ test("a non-owner can run a staging backfill without broader write grants", asyn
     GRANT INSERT (tmdb_id, original_title, release_date, genre_ids, updated_at, original_language, runtime_minutes),
       UPDATE (original_title, release_date, genre_ids, updated_at, original_language, runtime_minutes)
       ON public.movies TO staging_backfill_test;
-    GRANT INSERT (tmdb_id, locale, title, overview, poster_path, fetched_at, expires_at, purge_after, credits),
-      UPDATE (title, overview, poster_path, fetched_at, expires_at, purge_after, credits)
+    GRANT INSERT (tmdb_id, locale, title, overview, poster_path, fetched_at, expires_at, purge_after, credits, backdrop_path, backdrop_checked),
+      UPDATE (title, overview, poster_path, fetched_at, expires_at, purge_after, credits, backdrop_path, backdrop_checked)
       ON public.movie_localizations TO staging_backfill_test;
     SET ROLE staging_backfill_test;
   `);

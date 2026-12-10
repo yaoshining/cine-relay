@@ -76,28 +76,50 @@ async function verifyDetailRole(t: test.TestContext, environment: string, role: 
   }
   await pg.exec(`CREATE ROLE ${role} NOINHERIT;
     GRANT USAGE ON SCHEMA public TO ${role};
-    GRANT SELECT ON public.movies, public.movie_localizations, public.consumer_keys TO ${role};`);
+    GRANT SELECT ON public.movies, public.consumer_keys TO ${role};
+    GRANT SELECT (tmdb_id, locale, title, overview, poster_path, fetched_at, expires_at, purge_after, credits)
+      ON public.movie_localizations TO ${role};
+    INSERT INTO public.movies (tmdb_id) VALUES (71);
+    INSERT INTO public.movie_localizations (tmdb_id, locale, title, fetched_at, expires_at, purge_after, credits)
+      VALUES (71, 'zh-CN', '旧缓存', now() - interval '1 day', now() + interval '1 day',
+        now() + interval '2 days', '{"cast":[],"crew":[]}');`);
   const db = drizzle(pg, { schema });
   const key = await issueConsumerKey(db, "合成测试", "101");
   assert.ok(key);
   await pg.exec(await readFile(`db/permissions/${environment}-movie-detail.sql`, "utf8"));
+  await pg.exec(await readFile(`db/permissions/${environment}-movie-backdrop.sql`, "utf8"));
   await pg.exec(`SET ROLE ${role}`);
   assert.equal(await authorizeConsumer(db, "Bearer " + key.token), true);
   let calls = 0;
-  const client = () => ({ detail: async () => {
+  const client = createTmdbMovieClient("synthetic", async (input) => {
     calls++;
-    return { tmdbId: 70, locale: "zh-CN" as const, title: "合成电影", originalTitle: null, originalLanguage: null,
-      releaseDate: null, runtimeMinutes: null, genreIds: [], overview: null, posterPath: null,
-      fetchedAt: new Date().toISOString(), titleProvided: true, overviewProvided: false, credits: { cast: [], crew: [] } };
-  } });
-  for (const cache of ["refreshed", "hit"]) {
-    const response = await movieDetail(db, 70n, "zh-CN", client);
-    assert.equal(response.status, 200);
-    const detail = consumerMovieSchema.parse(await response.json());
-    assert.equal(detail.tmdbId, "70");
-    assert.equal(detail.cache, cache);
+    const id = Number(new URL(String(input)).pathname.split("/").at(-1));
+    return Response.json({ id, title: "合成电影", genres: [], ...(id === 72 ? {} : { backdrop_path: id === 70 ? "/film-bg.jpg" : "https://example.test/bg.jpg" }) });
+  });
+  const legacy = await movieDetail(db, 71n, "zh-CN", () => client, { includeCredits: true });
+  assert.equal(legacy.status, 200);
+  const legacyBody = await legacy.json();
+  assert.equal(legacyBody.cache, "hit");
+  assert.equal(legacyBody.title, "旧缓存");
+  assert.equal(Object.hasOwn(legacyBody, "backdropPath"), false);
+  assert.equal(calls, 0);
+  assert.equal((await movieDetail(db, 71n, "zh-CN", () => null, { includeImages: true })).status, 503);
+  for (const [id, expected] of [[70n, "/film-bg.jpg"], [71n, null], [72n, null]] as const) {
+    for (const cache of ["refreshed", "hit"]) {
+      const response = await movieDetail(db, id, "zh-CN", () => client, { includeImages: true });
+      assert.equal(response.status, 200);
+      const raw = await response.json();
+      assert.equal(Object.hasOwn(raw, "backdropChecked"), false);
+      const { backdropPath, ...rest } = raw;
+      assert.equal(backdropPath, expected);
+      const detail = consumerMovieSchema.strict().parse(rest);
+      assert.equal(detail.tmdbId, id.toString());
+      assert.equal(detail.cache, cache);
+    }
+    const stored = await pg.query("SELECT backdrop_path, backdrop_checked FROM public.movie_localizations WHERE tmdb_id = $1", [id]);
+    assert.deepEqual(stored.rows, [{ backdrop_path: expected, backdrop_checked: true }]);
   }
-  assert.equal(calls, 1);
+  assert.equal(calls, 3);
   assert.equal((await pg.query("SELECT 1 FROM public.movie_refresh_leases")).rows.length, 0);
   for (const query of ["DELETE FROM public.movies", "DELETE FROM public.movie_localizations",
     "UPDATE public.movies SET removed_at=now()", "UPDATE public.movies SET tmdb_id=71",
@@ -136,16 +158,19 @@ test("external keys and exact cache lifecycle; concurrent misses do not duplicat
     await pending;
     return { tmdbId: 10, locale: "zh-CN" as const, title: "合成新片", originalTitle: null, originalLanguage: null,
       releaseDate: null, runtimeMinutes: null, genreIds: [], overview: null, posterPath: null,
-      fetchedAt: new Date(time).toISOString(), titleProvided: true, overviewProvided: false, credits: { cast: [], crew: [] } };
+      fetchedAt: new Date(time).toISOString(), titleProvided: true, overviewProvided: false,
+      backdropPath: "/concurrent.jpg", credits: { cast: [], crew: [] } };
   }});
-  const first = movieDetail(db, 10n, "zh-CN", client, { now: () => time });
+  const first = movieDetail(db, 10n, "zh-CN", client, { now: () => time, includeImages: true });
   await fetching;
   try {
     assert.equal((await movieDetail(db, 10n, "zh-CN", client, { now: () => time })).status, 503);
   } finally { unblock(); }
   const result = await first;
   assert.equal(result.status, 200);
-  assert.equal(consumerMovieSchema.parse(await result.json()).cache, "refreshed");
+  const refreshed = await result.json();
+  assert.equal(refreshed.cache, "refreshed");
+  assert.equal(refreshed.backdropPath, "/concurrent.jpg");
   assert.equal(fetchCount, 1);
   const valid = await movieDetail(db, 10n, "zh-CN", () => { throw Error("Must not reach upstream"); }, { now: () => time });
   assert.equal(consumerMovieSchema.parse(await valid.json()).cache, "hit");
@@ -153,8 +178,10 @@ test("external keys and exact cache lifecycle; concurrent misses do not duplicat
   const retryAt = new Date(Date.now() + 60000).toISOString();
   await assert.rejects(withTmdbPermit(db, async () => { throw new TmdbRequestError("rate_limited", retryAt); }), { code: "rate_limited" });
   const blocked = () => ({ detail: async () => withTmdbPermit(db, async () => { throw Error("Must respect shared cooldown"); }) });
-  const stale = await movieDetail(db, 10n, "zh-CN", blocked, { now: () => time + 7 * 86400000 });
-  assert.equal(consumerMovieSchema.parse(await stale.json()).cache, "stale");
+  const stale = await movieDetail(db, 10n, "zh-CN", blocked, { now: () => time + 7 * 86400000, includeImages: true });
+  const staleBody = await stale.json();
+  assert.equal(staleBody.cache, "stale");
+  assert.equal(staleBody.backdropPath, "/concurrent.jpg");
   assert.equal((await movieDetail(db, 10n, "zh-CN", blocked, { now: () => time + 30 * 86400000 })).status, 503);
   await pg.exec("UPDATE public.movies SET removed_at = now() WHERE tmdb_id = 10");
   assert.equal((await movieDetail(db, 10n, "en-US", client, { now: () => time })).status, 404);

@@ -1,3 +1,4 @@
+import { wantsDetailImages } from "@/lib/consumer/movie-detail-images";
 import { wantsDetailCredits } from "@/lib/consumer/detail-credits";
 import { consumerError, movieDetail } from "@/lib/consumer/movie-detail";
 import { authorizeConsumer } from "@/lib/db/consumer-keys";
@@ -17,7 +18,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ tmdb
     const id = parseTmdbId((await params).tmdbId);
     if (id === null || query.length > 1 || !isMovieLocale(locale)) return consumerError("invalid_request");
     return await movieDetail(db, id, locale, () => tmdbConfigured() ? managedTmdbClient() : null,
-      { includeCredits: wantsDetailCredits(search) });
+      { includeCredits: wantsDetailCredits(search), includeImages: wantsDetailImages(search) });
   } catch {
     return consumerError("unavailable");
   }

@@ -1776,6 +1776,16 @@
             },
             "example": "1",
             "description": "仅当 credits 恰好出现一次且值为 1 时返回 credits（无人员时返回空列表）。头像 profilePath 始终为 TMDB 相对路径或 null，不依赖搜索的 images 参数。"
+          },
+          {
+            "name": "images",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "1",
+            "description": "仅当 images 恰好出现一次且值为 1 时返回 backdropPath（TMDB 相对路径或 null）；省略、重复或其他值均不返回该字段。posterPath 的返回规则不变。"
           }
         ],
         "responses": {
@@ -1981,6 +1991,18 @@
                         "crew"
                       ],
                       "additionalProperties": false
+                    },
+                    "backdropPath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^\\/[a-zA-Z0-9_-]+\\.[a-zA-Z0-9]+$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TMDB 相对图片路径（如 /abc.jpg），不含域名；上游缺失、为空或路径无效时为 null。"
                     }
                   },
                   "required": [

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { tmdbImagePath } from "../consumer/search-images";
 import { parseTmdbCredits } from "./credits";
 import type { MovieLocale } from "../db/schema";
 import {
@@ -35,7 +36,8 @@ const detailSchema = z.object({
   title: text,
   original_title: text,
   overview: text,
-  poster_path: text,
+  poster_path: z.string().trim().nullable().pipe(tmdbImagePath).catch(null),
+  backdrop_path: tmdbImagePath.catch(null),
   release_date: tmdbReleaseDateSchema.or(z.literal("")).nullish(),
   original_language: tmdbOriginalLanguageSchema.or(z.literal("")).nullish(),
   genres: z.array(z.object({ id: tmdbGenreSchema })).max(100),
@@ -143,7 +145,8 @@ export function createTmdbMovieClient(token: string, request: typeof fetch = fet
         releaseDate: detail.release_date || null,
         genreIds: [...new Set(detail.genres.map((genre) => genre.id))],
         overview: detail.overview,
-        posterPath: detail.poster_path && /^\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$/.test(detail.poster_path) ? detail.poster_path : null,
+        posterPath: detail.poster_path,
+        backdropPath: detail.backdrop_path,
         fetchedAt: new Date(now()).toISOString(),
         credits: parseTmdbCredits(detail.credits),
         titleProvided: detail.title !== null,

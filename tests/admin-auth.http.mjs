@@ -530,6 +530,8 @@ test("production HTTP: isolated docs and external keys, offline OpenAPI and cach
   const detail = await refreshed.json();
   assert.equal(detail.tmdbId, candidateId);
   assert.equal(detail.cache, "refreshed");
+  assert.deepEqual(Object.keys(detail).sort(), ["tmdbId", "locale", "title", "originalTitle", "overview", "posterPath",
+    "releaseDate", "genreIds", "originalLanguage", "runtimeMinutes", "fetchedAt", "expiresAt", "cache", "stale"].sort());
   const moviePath = `/api/v1/movies/${candidateId}`;
   const optedIn = await app.request(moviePath + "?credits=1", { headers: caller });
   assert.equal(optedIn.status, 200);
@@ -542,6 +544,16 @@ test("production HTTP: isolated docs and external keys, offline OpenAPI and cach
     const legacy = await app.request(moviePath + query, { headers: caller });
     assert.equal(legacy.status, 200);
     assert.deepEqual(await legacy.json(), { ...detail, cache: "hit" });
+  }
+  for (const [query, expected] of [
+    ["?images=1", { ...detail, cache: "hit", backdropPath: "/fixture-movie-bg.jpg" }],
+    ["?images=1&credits=1", { ...withCredits, backdropPath: "/fixture-movie-bg.jpg" }],
+    ...["?images=0", "?images=", "?images=01", "?images=1&images=1", "?images=0&images=1"]
+      .map((query) => [query, { ...detail, cache: "hit" }]),
+  ]) {
+    const response = await app.request(moviePath + query, { headers: caller });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), expected);
   }
   const searchId = crypto.randomUUID();
   const tvSearch = await app.request("/api/v1/search/tv?query=Synthetic", {headers:{...caller,"X-Search-Id":searchId}});
