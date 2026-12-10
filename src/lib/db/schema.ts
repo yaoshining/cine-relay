@@ -4,6 +4,8 @@ import {
   primaryKey, text, timestamp, unique, uuid,
 } from "drizzle-orm/pg-core"
 
+import type { DetailCredits } from "../consumer/detail-credits";
+
 export * from './tv-schema';
 
 export const movieLocales = ["zh-CN", "en-US"] as const
@@ -36,6 +38,7 @@ export const movieLocalizations = pgTable("movie_localizations", {
   title: text("title").notNull(),
   overview: text("overview"),
   posterPath: text("poster_path"),
+  credits: jsonb("credits").$type<DetailCredits>(),
   fetchedAt: instant("fetched_at").notNull(),
   expiresAt: instant("expires_at").notNull(),
   purgeAfter: instant("purge_after").notNull(),

@@ -13,6 +13,7 @@ const incremental = readFileSync(new URL("../db/migrations/0002_mvp_data_layer.s
 const sampleRuns = readFileSync(new URL("../db/migrations/0003_sync_sample_runs.sql", import.meta.url), "utf8")
 const manualItems = readFileSync(new URL("../db/migrations/0004_manual_sync_items.sql", import.meta.url), "utf8")
 const schedules = readFileSync(new URL("../db/migrations/0007_incremental_schedule.sql", import.meta.url), "utf8")
+const credits = readFileSync(new URL("../db/migrations/0009_movie_credits.sql", import.meta.url), "utf8")
 const fetchedAt = "2026-02-01T01:02:03.123456Z"
 const snapshot = {
   tmdb_id: 101, locale: "zh-CN", title: "合成片名", original_title: "Synthetic title",
@@ -48,15 +49,15 @@ function writeCount(written: number, removed = 0) {
 async function legacyState(pg: PGlite) {
   const { rows } = await pg.query(`SELECT
     (SELECT jsonb_agg(to_jsonb(m) - 'original_language' - 'runtime_minutes' ORDER BY tmdb_id) FROM public.movies m) AS movies,
-    (SELECT jsonb_agg(to_jsonb(l) ORDER BY tmdb_id, locale) FROM public.movie_localizations l) AS localizations,
+    (SELECT jsonb_agg(to_jsonb(l) - 'credits' ORDER BY tmdb_id, locale) FROM public.movie_localizations l) AS localizations,
     (SELECT jsonb_agg(to_jsonb(j) ORDER BY tmdb_id, locale) FROM public.movie_sync_jobs j) AS jobs,
     (SELECT jsonb_agg(to_jsonb(c) ORDER BY stream) FROM public.sync_cursors c) AS cursors`)
   return rows[0]
 }
 
-test("0001 → 0002 initializes an empty database and Drizzle reads precise IDs and times", async (t) => {
+test("0001 → 0002 → 0009 initializes an empty database and Drizzle reads precise IDs and times", async (t) => {
   const { pg, db } = await setup(t)
-  await migrate(pg, initial, incremental)
+  await migrate(pg, initial, incremental, credits)
   const tmdbId = 9007199254740993n
   assert.equal(await findMovieCache(db, tmdbId, "zh-CN"), null)
 
@@ -80,7 +81,7 @@ test("0001 → 0002 initializes an empty database and Drizzle reads precise IDs 
   await assert.rejects(pg.query("UPDATE public.movies SET original_language = 'zh-CN'"), { code: "23514" })
 })
 
-test("0002 preserves populated legacy tables and the untouched importer can still write", async (t) => {
+test("0002 and 0009 preserve populated legacy tables and the untouched importer can still write", async (t) => {
   const { pg, db } = await setup(t)
   await migrate(pg, initial)
   assert.deepEqual(await importSnapshot(pg, snapshot), writeCount(1))
@@ -94,7 +95,7 @@ test("0002 preserves populated legacy tables and the untouched importer can stil
       VALUES (999, 'zh-CN', 'leased', 2, '00000000-0000-4000-8000-000000000001', '2026-03-01T00:00:00Z');
   `)
   const before = await legacyState(pg)
-  await migrate(pg, incremental)
+  await migrate(pg, incremental, credits)
   assert.deepEqual(await legacyState(pg), before)
   const [job] = await db.select().from(schema.movieSyncJobs)
   const [cursor] = await db.select().from(schema.syncCursors)
@@ -104,6 +105,7 @@ test("0002 preserves populated legacy tables and the untouched importer can stil
   const legacyMovie = await findMovieCache(db, 101n, "en-US")
   assert.equal(legacyMovie?.movie.originalLanguage, null)
   assert.equal(legacyMovie.movie.runtimeMinutes, null)
+  assert.equal(legacyMovie.localization.credits, null)
 
   assert.deepEqual(await importSnapshot(pg, snapshot), writeCount(0))
   assert.deepEqual(await legacyState(pg), before)

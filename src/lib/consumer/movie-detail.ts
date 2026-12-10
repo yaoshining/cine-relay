@@ -14,30 +14,34 @@ const status = { invalid_request: 400, unauthorized: 401, not_found: 404, unavai
 
 function iso(value: string) { return new Date(value).toISOString(); }
 
-function fromCache(entry: MovieRecord, cache: "hit" | "refreshed" | "stale") {
+function fromCache(entry: MovieRecord, cache: "hit" | "refreshed" | "stale", includeCredits: boolean) {
   const { movie, localization: l } = entry;
   if (!l) return consumerError("unavailable");
   return Response.json({
     tmdbId: movie.tmdbId.toString(), locale: l.locale, title: l.title, originalTitle: movie.originalTitle,
     overview: l.overview, posterPath: l.posterPath, releaseDate: movie.releaseDate, genreIds: movie.genreIds,
     originalLanguage: movie.originalLanguage, runtimeMinutes: movie.runtimeMinutes,
+    ...(includeCredits ? { credits: l.credits } : {}),
     fetchedAt: iso(l.fetchedAt), expiresAt: iso(l.expiresAt), cache, stale: cache === "stale",
   }, { headers });
 }
 
 export async function movieDetail(db: ReadDb & WriteDb, id: bigint, locale: MovieLocale,
-  client: () => Pick<TmdbMovieClient, "detail"> | null, now = Date.now) {
+  client: () => Pick<TmdbMovieClient, "detail"> | null, { now = Date.now, includeCredits = false } = {}) {
   let current = await lookupMovie(db, id, locale);
-  const fresh = (entry: MovieRecord | null) => entry?.localization && Date.parse(entry.localization.expiresAt) > now();
+  const usable = (entry: MovieRecord) => !includeCredits || entry.localization?.credits != null;
+  const fresh = (entry: MovieRecord) => usable(entry) && entry.localization && Date.parse(entry.localization.expiresAt) > now();
   const fallback = (retryAfter?: number) => {
     if (current?.movie.removedAt) return consumerError("not_found");
-    if (current && fresh(current)) return fromCache(current, "hit");
-    if (current?.localization && Date.parse(current.localization.purgeAfter) > now()) return fromCache(current, "stale");
+    if (current && fresh(current)) return fromCache(current, "hit", includeCredits);
+    if (current?.localization && usable(current) && Date.parse(current.localization.purgeAfter) > now()) {
+      return fromCache(current, "stale", includeCredits);
+    }
     return consumerError("unavailable", retryAfter);
   };
 
   if (current?.movie.removedAt) return consumerError("not_found");
-  if (current && fresh(current)) return fromCache(current, "hit");
+  if (current && fresh(current)) return fromCache(current, "hit", includeCredits);
   if (id > BigInt(Number.MAX_SAFE_INTEGER)) return current?.localization ? fallback() : consumerError("not_found");
   const upstream = client();
   if (!upstream) return fallback();
@@ -49,7 +53,7 @@ export async function movieDetail(db: ReadDb & WriteDb, id: bigint, locale: Movi
   try {
     current = await lookupMovie(db, id, locale);
     if (current?.movie.removedAt) return consumerError("not_found");
-    if (current && fresh(current)) return fromCache(current, "hit");
+    if (current && fresh(current)) return fromCache(current, "hit", includeCredits);
     try {
       const fetched = await upstream.detail(Number(id), locale);
       await writeRefresh(db, lease, fetched);
@@ -62,7 +66,7 @@ export async function movieDetail(db: ReadDb & WriteDb, id: bigint, locale: Movi
     }
     current = await lookupMovie(db, id, locale);
     if (current?.movie.removedAt) return consumerError("not_found");
-    return current && fresh(current) ? fromCache(current, "refreshed") : fallback();
+    return current && fresh(current) ? fromCache(current, "refreshed", includeCredits) : fallback();
   } finally {
     await releaseRefresh(db, id, locale, lease).catch(() => {});
   }

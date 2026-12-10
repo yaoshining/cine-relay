@@ -703,6 +703,16 @@
                 "en-US"
               ]
             }
+          },
+          {
+            "name": "credits",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "1",
+            "description": "仅当 credits 恰好出现一次且值为 1 时返回 credits（无人员时返回空列表）。头像 profilePath 始终为 TMDB 相对路径或 null，不依赖搜索的 images 参数。"
           }
         ],
         "responses": {
@@ -820,6 +830,110 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "credits": {
+                      "type": "object",
+                      "properties": {
+                        "cast": {
+                          "maxItems": 30,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "profilePath": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^\\/[a-zA-Z0-9_-]+\\.[a-zA-Z0-9]+$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "TMDB 相对图片路径（如 /abc.jpg），不含域名；上游缺失、为空或路径无效时为 null。"
+                              },
+                              "character": {
+                                "type": "string"
+                              },
+                              "order": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "profilePath",
+                              "character",
+                              "order"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "按 order 升序排列。"
+                        },
+                        "crew": {
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "profilePath": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^\\/[a-zA-Z0-9_-]+\\.[a-zA-Z0-9]+$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "TMDB 相对图片路径（如 /abc.jpg），不含域名；上游缺失、为空或路径无效时为 null。"
+                              },
+                              "job": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "department": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "profilePath",
+                              "job",
+                              "department"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "导演、编剧、创作者、执行制片等核心主创。"
+                        }
+                      },
+                      "required": [
+                        "cast",
+                        "crew"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [

@@ -104,5 +104,6 @@ test("detail normalization keeps only known fields and original observation time
     tmdbId: 18, locale: "en-US", title: "合成标题", originalTitle: "Synthetic original", originalLanguage: "ja",
     runtimeMinutes: null, releaseDate: null, genreIds: [18, 878], overview: "译文内容", posterPath: null,
     fetchedAt: "2026-02-01T12:30:00.000Z", titleProvided: true, overviewProvided: true,
+    credits: { cast: [], crew: [] },
   });
 });
