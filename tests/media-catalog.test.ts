@@ -29,6 +29,8 @@ async function fixture(t: TestContext) {
   await insert(["series", "7", lang], series);
   await insert(["series", 2, "7", lang], { ...series, posterPath: "/series.jpg", backdropPath: null,
     seasons: series.seasons.map(season => ({ ...season, posterPath: null })) });
+  await insert(["series", 3, "7", lang], { ...series, posterPath: "/series.jpg", backdropPath: null,
+    seasons: series.seasons.map(season => ({ ...season, posterPath: null })), credits: { cast: [], crew: [] } }, "2026-02-03Z");
   await insert(["series", "7", "en-US"], { ...series, name: "English series", locale: "en-US" }, asOf);
   await insert(["episode", 2, "7", 0, 1, lang], { ...episode, stillPath: "/episode.jpg" }, asOf);
   await insert(["episode", "7", 1, 1, lang], { ...episode, seasonNumber: 1 }, asOf, asOf);
@@ -75,6 +77,7 @@ test("TV detail reads only its exact stored key, preserves expiry, and separates
   const key = { kind: "series", seriesId: "7", locale: lang } as const;
   const result = await readTvCatalogDetail(db, key, asOf);
   assert.equal(result?.kind, "series");
+  assert.equal(result?.expiresAt.slice(0,10), "2026-02-03");
   assert.deepEqual(result?.kind === "series" && result.seasons, series.seasons.map(season => ({ ...season, posterPath: null })));
   assert.equal(result?.kind === "series" && result.posterPath, "/series.jpg");
   assert.equal((await readTvCatalogDetail(db, { ...key, locale: "en-US" }, asOf))?.name, "English series");

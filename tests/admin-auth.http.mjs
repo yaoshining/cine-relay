@@ -530,12 +530,48 @@ test("production HTTP: isolated docs and external keys, offline OpenAPI and cach
   const detail = await refreshed.json();
   assert.equal(detail.tmdbId, candidateId);
   assert.equal(detail.cache, "refreshed");
+  assert.deepEqual(Object.keys(detail).sort(), ["tmdbId", "locale", "title", "originalTitle", "overview", "posterPath",
+    "releaseDate", "genreIds", "originalLanguage", "runtimeMinutes", "fetchedAt", "expiresAt", "cache", "stale"].sort());
+  const moviePath = `/api/v1/movies/${candidateId}`;
+  const optedIn = await app.request(moviePath + "?credits=1", { headers: caller });
+  assert.equal(optedIn.status, 200);
+  const withCredits = await optedIn.json();
+  assert.deepEqual(withCredits, { ...detail, cache: "hit", credits: {
+    cast: [{ id: 801, name: "合成演员", order: 0, character: "合成角色", profilePath: "/fixture-profile.jpg" }],
+    crew: [{ id: 802, name: "合成主创", job: "Director", department: "Directing", profilePath: null }],
+  } });
+  for (const query of ["", "?credits=0", "?credits=1&credits=1", "?credits=0&credits=1"]) {
+    const legacy = await app.request(moviePath + query, { headers: caller });
+    assert.equal(legacy.status, 200);
+    assert.deepEqual(await legacy.json(), { ...detail, cache: "hit" });
+  }
+  for (const [query, expected] of [
+    ["?images=1", { ...detail, cache: "hit", backdropPath: "/fixture-movie-bg.jpg" }],
+    ["?images=1&credits=1", { ...withCredits, backdropPath: "/fixture-movie-bg.jpg" }],
+    ...["?images=0", "?images=", "?images=01", "?images=1&images=1", "?images=0&images=1"]
+      .map((query) => [query, { ...detail, cache: "hit" }]),
+  ]) {
+    const response = await app.request(moviePath + query, { headers: caller });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), expected);
+  }
   const searchId = crypto.randomUUID();
   const tvSearch = await app.request("/api/v1/search/tv?query=Synthetic", {headers:{...caller,"X-Search-Id":searchId}});
   assert.equal(tvSearch.status,200);const seriesId=(await tvSearch.json()).results[0].seriesId;
   const confirmation=await app.request("/api/v1/search/tv/confirm",{method:"POST",headers:{...caller,"Content-Type":"application/json"},body:JSON.stringify({searchId,seriesId})});
   assert.equal(confirmation.status,200);assert.deepEqual(await confirmation.json(),{searchId,seriesId});
-  const seriesResponse=await app.request("/api/v1/tv/"+seriesId,{headers:caller});assert.equal((await seriesResponse.json()).seasons[0].episodeCount,5);
+  const seriesPath = "/api/v1/tv/" + seriesId;
+  const seriesResponse = await app.request(seriesPath, { headers: caller });
+  const series = await seriesResponse.json();
+  assert.equal(series.seasons[0].episodeCount, 5);
+  for (const cache of ["refreshed", "hit"]) {
+    const response = await app.request(seriesPath + "?credits=1", { headers: caller });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ...series, cache, credits: withCredits.credits });
+  }
+  const legacySeries = await app.request(seriesPath + "?credits=0&credits=1", { headers: caller });
+  assert.equal(legacySeries.status, 200);
+  assert.deepEqual(await legacySeries.json(), { ...series, cache: "hit" });
   for(const cache of ["refreshed","hit"]){const ep=await app.request("/api/v1/tv/"+seriesId+"/season/1/episode/5",{headers:caller});assert.equal((await ep.json()).cache,cache);}
   const repeated = await app.request("/api/v1/movies/70", { headers: caller });
   assert.equal((await repeated.json()).cache, "hit");

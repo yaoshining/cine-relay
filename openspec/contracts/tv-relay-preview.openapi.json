@@ -86,6 +86,16 @@
               "minimum": 1,
               "maximum": 500
             }
+          },
+          {
+            "name": "images",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "1",
+            "description": "仅当 images 恰好出现一次且值为 1 时，每条候选包含 posterPath（相对路径或 null）；省略、重复或其他值均不返回该字段。"
           }
         ],
         "responses": {
@@ -95,97 +105,207 @@
               "application/json": {
                 "schema": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "searchId": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "locale": {
-                      "type": "string",
-                      "enum": [
-                        "zh-CN",
-                        "en-US"
-                      ]
-                    },
-                    "cache": {
-                      "type": "string",
-                      "enum": [
-                        "hit",
-                        "refreshed"
-                      ]
-                    },
-                    "page": {
-                      "type": "integer",
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991
-                    },
-                    "totalPages": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
-                    },
-                    "totalResults": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
-                    },
-                    "results": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "seriesId": {
-                            "type": "string",
-                            "pattern": "^[1-9][0-9]{0,15}$"
-                          },
-                          "name": {
-                            "type": "string"
-                          },
-                          "originalName": {
-                            "type": "string"
-                          },
-                          "firstAirDate": {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "format": "date",
-                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "overview": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          }
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "searchId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
-                        "required": [
-                          "seriesId",
-                          "name",
-                          "originalName",
-                          "firstAirDate",
-                          "overview"
-                        ],
-                        "additionalProperties": false
-                      }
+                        "locale": {
+                          "type": "string",
+                          "enum": [
+                            "zh-CN",
+                            "en-US"
+                          ]
+                        },
+                        "cache": {
+                          "type": "string",
+                          "enum": [
+                            "hit",
+                            "refreshed"
+                          ]
+                        },
+                        "page": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "totalPages": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "totalResults": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "results": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "seriesId": {
+                                "type": "string",
+                                "pattern": "^[1-9][0-9]{0,15}$"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "originalName": {
+                                "type": "string"
+                              },
+                              "firstAirDate": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "overview": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "posterPath": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^\\/[a-zA-Z0-9_-]+\\.[a-zA-Z0-9]+$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "TMDB 相对图片路径（如 /abc.jpg），不含域名；上游缺失、为空或路径无效时为 null。"
+                              }
+                            },
+                            "required": [
+                              "seriesId",
+                              "name",
+                              "originalName",
+                              "firstAirDate",
+                              "overview",
+                              "posterPath"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "searchId",
+                        "locale",
+                        "cache",
+                        "page",
+                        "totalPages",
+                        "totalResults",
+                        "results"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "searchId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "locale": {
+                          "type": "string",
+                          "enum": [
+                            "zh-CN",
+                            "en-US"
+                          ]
+                        },
+                        "cache": {
+                          "type": "string",
+                          "enum": [
+                            "hit",
+                            "refreshed"
+                          ]
+                        },
+                        "page": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "totalPages": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "totalResults": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "results": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "seriesId": {
+                                "type": "string",
+                                "pattern": "^[1-9][0-9]{0,15}$"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "originalName": {
+                                "type": "string"
+                              },
+                              "firstAirDate": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "overview": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "seriesId",
+                              "name",
+                              "originalName",
+                              "firstAirDate",
+                              "overview"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "searchId",
+                        "locale",
+                        "cache",
+                        "page",
+                        "totalPages",
+                        "totalResults",
+                        "results"
+                      ],
+                      "additionalProperties": false
                     }
-                  },
-                  "required": [
-                    "searchId",
-                    "locale",
-                    "cache",
-                    "page",
-                    "totalPages",
-                    "totalResults",
-                    "results"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               }
             }
@@ -583,6 +703,16 @@
                 "en-US"
               ]
             }
+          },
+          {
+            "name": "credits",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "1",
+            "description": "仅当 credits 恰好出现一次且值为 1 时返回 credits（无人员时返回空列表）。头像 profilePath 始终为 TMDB 相对路径或 null，不依赖搜索的 images 参数。"
           }
         ],
         "responses": {
@@ -700,6 +830,110 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "credits": {
+                      "type": "object",
+                      "properties": {
+                        "cast": {
+                          "maxItems": 30,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "profilePath": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^\\/[a-zA-Z0-9_-]+\\.[a-zA-Z0-9]+$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "TMDB 相对图片路径（如 /abc.jpg），不含域名；上游缺失、为空或路径无效时为 null。"
+                              },
+                              "character": {
+                                "type": "string"
+                              },
+                              "order": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "profilePath",
+                              "character",
+                              "order"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "按 order 升序排列。"
+                        },
+                        "crew": {
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "profilePath": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^\\/[a-zA-Z0-9_-]+\\.[a-zA-Z0-9]+$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "TMDB 相对图片路径（如 /abc.jpg），不含域名；上游缺失、为空或路径无效时为 null。"
+                              },
+                              "job": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "department": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "profilePath",
+                              "job",
+                              "department"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "导演、编剧、创作者、执行制片等核心主创。"
+                        }
+                      },
+                      "required": [
+                        "cast",
+                        "crew"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [

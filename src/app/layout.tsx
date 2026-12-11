@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { WebAnalytics } from "@/components/web-analytics";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -8,5 +9,5 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 export default function RootLayout({ children }: { children: ReactNode }) {
-  return <html lang="zh-CN" className="dark"><body>{children}</body></html>;
+  return <html lang="zh-CN" className="dark"><body>{children}{process.env.VERCEL_ENV === "production" && <WebAnalytics />}</body></html>;
 }

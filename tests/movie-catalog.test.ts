@@ -25,7 +25,7 @@ test("catalog URL inputs are bounded and preserve precise IDs", () => {
 test("Postgres catalog reads exact IDs and literal titles, filters lifecycle boundaries and never writes", async (t) => {
   const pg = new PGlite();
   t.after(() => pg.close());
-  for (const file of ["0001_initial.sql", "0002_mvp_data_layer.sql"]) {
+  for (const file of ["0001_initial.sql", "0002_mvp_data_layer.sql", "0009_movie_credits.sql", "0010_movie_backdrop.sql"]) {
     await pg.exec(readFileSync(new URL("../db/migrations/" + file, import.meta.url), "utf8"));
   }
   await pg.exec(`

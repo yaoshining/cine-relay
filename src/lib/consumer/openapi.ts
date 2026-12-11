@@ -1,4 +1,7 @@
-import { movieSearchInput, movieSearchResult } from "./movie-search-contract";
+import { movieSearchInput, movieSearchResult, movieSearchResultWithImages } from "./movie-search-contract";
+import { searchImagesParameter, tmdbImagePath } from "./search-images";
+import { movieDetailImagesParameter } from "./movie-detail-images";
+import { creditsParameter, detailCredits } from "./detail-credits";
 import { tvPaths } from "./tv-contract";
 import { z } from "zod";
 
@@ -18,6 +21,7 @@ export const consumerMovieSchema = z.object({
   cache: z.enum(["hit", "refreshed", "stale"]),
   stale: z.boolean(),
 });
+export const consumerMovieWithCreditsSchema = consumerMovieSchema.extend({ credits: detailCredits });
 const media = (schema: object) => ({ "application/json": { schema } });
 const retryAfter = { description: "建议等待秒数。", schema: { type: "integer", minimum: 1 } };
 const failure = (error: string, description: string) => ({ description, content: media({
@@ -44,9 +48,10 @@ export const consumerOpenApi = {
           { in: "query", name: "primary_release_year", description: "电影首映年份。", schema: z.toJSONSchema(movieSearchInput.shape.primary_release_year.unwrap()) },
           { in: "query", name: "lang", schema: z.toJSONSchema(movieSearchInput.shape.lang) },
           { in: "query", name: "page", schema: z.toJSONSchema(movieSearchInput.shape.page) },
+          searchImagesParameter,
         ],
         responses: {
-          200: { description: "有序候选、分页与缓存状态。", content: media(z.toJSONSchema(movieSearchResult)) },
+          200: { description: "有序候选、分页与缓存状态。", content: media(z.toJSONSchema(z.union([movieSearchResultWithImages, movieSearchResult]))) },
           400: failure("invalid_request", "搜索参数无效。"),
           401: { ...failure("unauthorized", "缺少有效服务端凭据。"), headers: { "WWW-Authenticate": { schema: { type: "string", const: "Bearer" } } } },
           429: { ...failure("rate_limited", "电影搜索与剧集接口共用的应用请求额度已耗尽。"), headers: { "Retry-After": retryAfter } },
@@ -64,9 +69,12 @@ export const consumerOpenApi = {
           { in: "path", name: "tmdbId", required: true, description: "正整数 ID，按十进制字符串传输。",
             schema: { type: "string", pattern: "^[1-9][0-9]{0,18}$" } },
           { in: "query", name: "lang", schema: { type: "string", enum: ["zh-CN","en-US"], default: "zh-CN" } },
+          creditsParameter,
+          movieDetailImagesParameter,
         ],
         responses: {
-          200: { description: "详情与缓存状态。", content: media(z.toJSONSchema(consumerMovieSchema)) },
+          200: { description: "详情与缓存状态。", content: media(z.toJSONSchema(consumerMovieWithCreditsSchema.extend({ backdropPath: tmdbImagePath })
+            .partial({ credits: true, backdropPath: true }))) },
           400: failure("invalid_request", "ID 或语言参数无效。"),
           401: { ...failure("unauthorized", "缺少有效服务端凭据。"), headers: { "WWW-Authenticate": { schema: { type: "string", const: "Bearer" } } } },
           404: failure("not_found", "电影不存在或已下架。"),
