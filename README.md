@@ -23,6 +23,8 @@ npm run dev -- --hostname 127.0.0.1
 
 ## 项目规范与进度
 
+Inngest 定时任务部署、验证和旧预览处置见 [定时任务隔离规范](openspec/changes/isolate-preview-inngest-crons/)。
+
 接口契约、同步行为及实施进度见 [CineRelay MVP OpenSpec 变更](openspec/changes/establish-cinerelay-mvp/)。本地启动后可打开 [/docs/api](http://localhost:3000/docs/api) 查看详情 API；生产联调尚未完成。
 
 ## 本地预热：抓取 TMDB 详情
