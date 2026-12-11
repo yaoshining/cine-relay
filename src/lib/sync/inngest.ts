@@ -13,6 +13,7 @@ import { managedTmdbTransport, managedTmdbClient, tmdbConfigured } from "@/lib/t
 import { movieSelectionSchema } from "@/lib/tmdb/movie-selection";
 import { syncConfigSchema, templateIdSchema } from "./config";
 import { fetchSampleOutcome, sampleFailure } from "./sample";
+import { inngestCronPolicy } from "./cron-policy";
 
 export const sampleRequested = "cinerelay/sync.sample.requested";
 export const backfillRequested = "cinerelay/sync.backfill.requested";
@@ -31,13 +32,16 @@ export const inngest = new Inngest({
   ...(localInngestDemo && { baseUrl: "http://127.0.0.1:8288" }),
 });
 
+const cronPolicy = inngestCronPolicy(process.env);
+export const tvMaintenanceEnabled = cronPolicy.tvMaintenance;
+export const schedulerEnabled = cronPolicy.scheduleScanner;
+
 const tvPrefetchEnabled = !localInngestDemo && process.env.CINERELAY_TV_PREFETCH === "1";
 export const tvMaintenance = inngest.createFunction({id:"tv-maintenance",triggers:[{cron:"*/10 * * * *"}],retries:0,concurrency:1}, async () => {
+  if (!tvMaintenanceEnabled) return { skipped: "cron_disabled" };
   try { return await maintainTv(getDb(),tvPrefetchEnabled ? ()=>tvClient(managedTmdbTransport(true)) : undefined); }
   catch(err){if(err instanceof TmdbRequestError)return {status:err.code};throw new Error("TV maintenance failed");}
 });
-
-export const schedulerEnabled = !localInngestDemo && process.env.CINERELAY_SYNC_SCHEDULER === "1";
 
 export async function sendSyncEvent(runId: string, type: "sample" | "manual" | "scheduled") {
   if (localInngestDemo) throw new Error("Sync dispatch is disabled in local demo mode");
