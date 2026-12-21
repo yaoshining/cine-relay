@@ -17,7 +17,7 @@ export const tvImagePath = z.string().regex(/^\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$/).
   .describe('TMDB 相对图片路径（如 /abc.jpg），不含域名；上游缺失、为空或路径无效时为 null。');
 export const seriesDetail = candidate.extend({
   ...meta, posterPath: tvImagePath, backdropPath: tvImagePath,
-  seasons: z.array(z.object({ seasonNumber: count, name: z.string(), episodeCount: count, posterPath: tvImagePath })),
+  seasons: z.array(z.object({ seasonNumber: count, name: z.string(), episodeCount: count, posterPath: tvImagePath, overview: z.string().nullish().describe('季简介；不改写空字符串或 null，缺字段时省略。') })),
 });
 export const episodeDetail = z.object({ ...meta, seriesId, seasonNumber: count, episodeNumber: z.int().positive(), name: z.string(), overview: z.string().nullable(), airDate: z.iso.date().nullable(), stillPath: tvImagePath });
 

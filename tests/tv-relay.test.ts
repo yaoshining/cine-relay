@@ -39,11 +39,16 @@ test('真实 SQL：搜索与确认、共享额度、TV 旧缓存隔离及新版�
   const pg=new PGlite();t.after(()=>pg.close());for(const f of (await readdir('db/migrations')).filter(x=>x.endsWith('.sql')).sort())await pg.exec(await readFile('db/migrations/'+f,'utf8'));
   const db=drizzle(pg),key=(await issueConsumerKey(db,'合成测试','11'))!,other=(await issueConsumerKey(db,'其他测试','12'))!;
   const show={id:101,name:'星港',original_name:'Star Port',first_air_date:'2023-01-01',overview:'合成数据'};
+  const expectedSeasonFields=[{overview:'  第一季简介  '},{overview:''},{overview:null},{}];
   let searches=0,series=0,episodes=0,empty=false,rate=false;
   let release!:()=>void; const held=new Promise<void>(r=>release=r);let entered!:()=>void;const calling=new Promise<void>(r=>entered=r);
   const client=tvClient(async(path,p)=>{
     if(path==='/search/tv'){assert.equal(p.get('include_adult'),'false');searches++;if(rate)throw new TmdbRequestError('rate_limited');if(searches===1){entered();await held;}return {page:1,total_pages:empty?0:1,total_results:empty?0:1,results:empty?[]:[show]};}
-    if(path==='/tv/101'){series++;return {...show,poster_path:'/series.jpg',backdrop_path:'/backdrop.jpg',seasons:[{season_number:1,name:'第一季',episode_count:6,poster_path:'/season.jpg'}]};}
+    if(path==='/tv/101'){
+      series++;if(rate)throw new TmdbRequestError('rate_limited');
+      return {...show,poster_path:'/series.jpg',backdrop_path:'/backdrop.jpg',
+        seasons:expectedSeasonFields.map((fields,i)=>({season_number:i+1,name:`第 ${i+1} 季`,episode_count:6,poster_path:'/season.jpg',...fields}))};
+    }
     if(path==='/tv/101/season/0/episode/1'){episodes++;if(rate)throw new TmdbRequestError('rate_limited');return {season_number:0,episode_number:1,name:'特别篇',still_path:p.get('language')==='zh-CN'?'/still.jpg':null};}
     throw new TmdbRequestError('not_found');});
   const ask=(a:TvAction,id:string,q='',body?:unknown,token=key.token,params:Record<string,string>={})=>tvApi(new Request('http://localhost/'+q,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'X-Search-Id':id},body:body?JSON.stringify(body):undefined}),a,params,()=>db,()=>client);
@@ -78,10 +83,26 @@ test('真实 SQL：搜索与确认、共享额度、TV 旧缓存隔离及新版�
     assert.equal(body.posterPath,'/series.jpg');
     assert.equal(body.backdropPath,'/backdrop.jpg');
     assert.equal(body.seasons[0].posterPath,'/season.jpg');
+    assert.deepEqual(body.seasons.map((s:{overview?:string|null})=>Object.hasOwn(s,'overview')?{overview:s.overview}:{}),expectedSeasonFields);
   };
   await showDetail('','hit');assert.equal(series,1);
   await showDetail('?lang=en-US','refreshed');
   await showDetail('?lang=en-US','hit');assert.equal(series,2);
+
+  // Simulate a pre-overview v2 cache entry and verify fresh and stale reads.
+  await pg.exec(`update tv_cache set payload=jsonb_set(payload,'{seasons}',
+    '[{"seasonNumber":1,"name":"第一季","episodeCount":6,"posterPath":"/season.jpg"}]'::jsonb)
+    where payload->>'locale'='zh-CN' and payload ? 'seasons'`);
+  const oldDetail=()=>ask('series',id,'',undefined,key.token,{seriesId:'101'});
+  const hit=await oldDetail();assert.equal(hit.status,200);
+  const hitBody=await hit.json();assert.equal(hitBody.cache,'hit');assert.equal(Object.hasOwn(hitBody.seasons[0],'overview'),false);
+  await pg.exec(`update tv_cache set expires_at=now()-interval '1 second'
+    where payload->>'locale'='zh-CN' and payload ? 'seasons'`);
+  rate=true;
+  const stale=await oldDetail();assert.equal(stale.status,200);
+  const staleBody=await stale.json();assert.equal(staleBody.cache,'stale');assert.equal(Object.hasOwn(staleBody.seasons[0],'overview'),false);
+  rate=false;
+  await showDetail('','refreshed');await showDetail('','hit');assert.equal(series,4);
 
   const ep={seriesId:'101',season:'0',episode:'1'};
   // Even if upstream fails, never fall back to a still-retained legacy payload.
