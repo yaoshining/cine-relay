@@ -10,7 +10,7 @@ const listing=z.object({page:z.int().positive(),total_pages:z.int().nonnegative(
 const image = z.unknown().optional().transform(v => tvImagePath.safeParse(v).data ?? null);
 const details=show.extend({
   poster_path:image,backdrop_path:image,
-  seasons:z.array(z.object({season_number:z.int().nonnegative(),name:z.string(),episode_count:z.int().nonnegative(),poster_path:image})),
+  seasons:z.array(z.object({season_number:z.int().nonnegative(),name:z.string(),episode_count:z.int().nonnegative(),poster_path:image,overview:z.string().nullish()})),
 });
 const episode=z.object({season_number:z.int().nonnegative(), episode_number:z.int().positive(), name:z.string(), overview:z.string().nullish(),air_date:date,still_path:image});
 function checked<S extends z.ZodType>(schema:S,value:unknown):z.output<S>{const v=schema.safeParse(value);if(!v.success)throw new TmdbRequestError('invalid_response');return v.data;}
@@ -27,7 +27,8 @@ export function tvClient(request:ReturnType<typeof createTmdbTransport>){return 
     if(String(r.id)!==id)throw new TmdbRequestError('invalid_response');
     return checked(seriesDetail.omit({cache:true}),{
       ...summary(r),locale:lang,posterPath:r.poster_path,backdropPath:r.backdrop_path,
-      seasons:r.seasons.map(s=>({seasonNumber:s.season_number,name:s.name,episodeCount:s.episode_count,posterPath:s.poster_path})),
+      seasons:r.seasons.map(s=>({seasonNumber:s.season_number,name:s.name,episodeCount:s.episode_count,posterPath:s.poster_path,
+        ...(s.overview===undefined?{}:{overview:s.overview})})),
     });
   },
   async episode(id:string,s:number,e:number,lang:z.infer<typeof locale>){
