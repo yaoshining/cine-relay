@@ -21,7 +21,7 @@ export const confirmation = z.strictObject({ searchId, seriesId });
 export const tvImagePath = tmdbImagePath;
 export const seriesDetail = tvSearchCandidate.extend({
   ...meta, posterPath: tvImagePath, backdropPath: tvImagePath,
-  seasons: z.array(z.object({ seasonNumber: count, name: z.string(), episodeCount: count, posterPath: tvImagePath })),
+  seasons: z.array(z.object({ seasonNumber: count, name: z.string(), episodeCount: count, posterPath: tvImagePath, overview: z.string().nullish().describe('季简介；不改写空字符串或 null，缺字段时省略。') })),
 });
 export const seriesDetailWithCredits = seriesDetail.extend({ credits: detailCredits });
 export const episodeDetail = z.object({ ...meta, seriesId, seasonNumber: count, episodeNumber: z.int().positive(), name: z.string(), overview: z.string().nullable(), airDate: z.iso.date().nullable(), stillPath: tvImagePath });
