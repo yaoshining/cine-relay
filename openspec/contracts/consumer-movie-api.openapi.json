@@ -820,6 +820,13 @@
                               }
                             ],
                             "description": "TMDB 相对图片路径（如 /abc.jpg），不含域名；上游缺失、为空或路径无效时为 null。"
+                          },
+                          "overview": {
+                            "description": "季简介；不改写空字符串或 null，缺字段时省略。",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           }
                         },
                         "required": [

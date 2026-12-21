@@ -57,6 +57,10 @@ test('真实 SQL：搜索与确认、共享额度、TV 旧缓存隔离及新版�
   const pg=new PGlite();t.after(()=>pg.close());for(const f of (await readdir('db/migrations')).filter(x=>x.endsWith('.sql')).sort())await pg.exec(await readFile('db/migrations/'+f,'utf8'));
   const db=drizzle(pg),key=(await issueConsumerKey(db,'合成测试','11'))!,other=(await issueConsumerKey(db,'其他测试','12'))!;
   const show={id:101,name:'星港',original_name:'Star Port',first_air_date:'2023-01-01',overview:'合成数据'};
+  const expectedSeasonFields=[{overview:'  第一季简介  '},{overview:''},{overview:null},{}];
+  const expectSeasonOverviews=(seasons:Array<{overview?:string|null}>)=>{
+    assert.deepEqual(seasons.map(season=>Object.hasOwn(season,'overview')?{overview:season.overview}:{}),expectedSeasonFields);
+  };
   let searches=0,series=0,episodes=0,empty=false,rate=false;
   let release!:()=>void; const held=new Promise<void>(r=>release=r);let entered!:()=>void;const calling=new Promise<void>(r=>entered=r);
   const client=tvClient(async(path,p)=>{
@@ -65,7 +69,7 @@ test('真实 SQL：搜索与确认、共享额度、TV 旧缓存隔离及新版�
       series++;assert.equal(p.get('append_to_response'),'credits');
       if(rate)throw new TmdbRequestError('rate_limited');
       return {...show,poster_path:'/series.jpg',backdrop_path:'/backdrop.jpg',
-        seasons:[{season_number:1,name:'第一季',episode_count:6,poster_path:'/season.jpg'}],
+        seasons:expectedSeasonFields.map((fields,i)=>({season_number:i+1,name:`第 ${i+1} 季`,episode_count:6,poster_path:'/season.jpg',...fields})),
         credits:p.get('language')==='en-US'?{cast:[],crew:[]}:{
           cast:[{id:82,name:'演员乙',character:'乙',order:2,profile_path:'/a.jpg?size=1'},
             {id:81,name:'演员甲',character:'甲',order:1,profile_path:'/actor.jpg'}],
@@ -124,17 +128,19 @@ test('真实 SQL：搜索与确认、共享额度、TV 旧缓存隔离及新版�
     assert.equal(body.posterPath,'/series.jpg');
     assert.equal(body.backdropPath,'/backdrop.jpg');
     assert.equal(body.seasons[0].posterPath,'/season.jpg');
+    expectSeasonOverviews(body.seasons);
     assert.deepEqual(Object.keys(body).sort(),oldKeys);
   };
   await showDetail('','hit');assert.equal(series,1);
   await showDetail('?lang=en-US','refreshed');
   await showDetail('?lang=en-US','hit');assert.equal(series,2);
 
-  // Model a deployed pre-credits v2 row and confirm it does not satisfy opt-in.
+  // Model a deployed v2 row without credits or season overviews.
   const priorKey=tvSeriesCacheKey('101','zh-CN');
   const beforeCredits=await pg.query<{payload:object}>('select payload from tv_cache where resource=$1',[priorKey]);
   assert.ok(!Object.hasOwn(beforeCredits.rows[0].payload,'credits'));
-  await pg.query("update tv_cache set payload=payload||'{\"name\":\"旧 v2\"}'::jsonb where resource=$1",[priorKey]);
+  await pg.query(`update tv_cache set payload=payload||'{"name":"旧 v2",
+    "seasons":[{"seasonNumber":1,"name":"第一季","episodeCount":6,"posterPath":"/season.jpg"}]}'::jsonb where resource=$1`,[priorKey]);
   const showCredits=(q:string)=>ask('series',id,q,undefined,key.token,{seriesId:'101'});
   rate=true;
   assert.equal((await showCredits('?credits=1')).status,503);
@@ -145,6 +151,7 @@ test('真实 SQL：搜索与确认、共享额度、TV 旧缓存隔离及新版�
     assert.deepEqual(Object.keys(body).sort(),[...oldKeys,'credits'].sort());
     const parsed=seriesDetailWithCredits.parse(body);
     assert.equal(parsed.cache,cache);assert.equal(parsed.name,'星港');
+    expectSeasonOverviews(parsed.seasons);
     assert.deepEqual(parsed.credits,{
       cast:[{id:81,name:'演员甲',character:'甲',order:1,profilePath:'/actor.jpg'},
         {id:82,name:'演员乙',character:'乙',order:2,profilePath:null}],
@@ -156,6 +163,7 @@ test('真实 SQL：搜索与确认、共享额度、TV 旧缓存隔离及新版�
     const response=await showCredits(q);assert.equal(response.status,200);
     const body=await response.json();
     assert.deepEqual(Object.keys(body).sort(),oldKeys);assert.equal(body.name,'旧 v2');
+    assert.equal(body.cache,'hit');assert.equal(Object.hasOwn(body.seasons[0],'overview'),false);
   }
   const enrichedKey=tvSeriesCacheKey('101','zh-CN',true);
   await pg.query("update tv_cache set expires_at=now()-interval '1 second' where resource=$1",[enrichedKey]);
@@ -167,6 +175,14 @@ test('真实 SQL：搜索与确认、共享额度、TV 旧缓存隔离及新版�
     assert.equal(body.cache,cache);assert.deepEqual(body.credits,{cast:[],crew:[]});
   }
   assert.equal(series,6);
+  await pg.query("update tv_cache set expires_at=now()-interval '1 second' where resource=$1",[priorKey]);
+  rate=true;
+  const oldStale=await showCredits('');assert.equal(oldStale.status,200);
+  const oldStaleBody=await oldStale.json();
+  assert.equal(oldStaleBody.cache,'stale');assert.equal(Object.hasOwn(oldStaleBody.seasons[0],'overview'),false);
+  rate=false;
+  await showDetail('','refreshed');
+  await showDetail('','hit');assert.equal(series,8);
   const ep={seriesId:'101',season:'0',episode:'1'};
   // Even if upstream fails, never fall back to a still-retained legacy payload.
   rate=true;assert.equal((await ask('episode',id,'',undefined,key.token,ep)).status,503);rate=false;
