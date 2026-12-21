@@ -3,6 +3,7 @@ import { searchImagesParameter, tmdbImagePath } from "./search-images";
 import { movieDetailImagesParameter } from "./movie-detail-images";
 import { creditsParameter, detailCredits } from "./detail-credits";
 import { tvPaths } from "./tv-contract";
+import { personDetailResponse, personIdPath } from "./person-contract";
 import { z } from "zod";
 
 export const consumerMovieSchema = z.object({
@@ -54,7 +55,28 @@ export const consumerOpenApi = {
           200: { description: "有序候选、分页与缓存状态。", content: media(z.toJSONSchema(z.union([movieSearchResultWithImages, movieSearchResult]))) },
           400: failure("invalid_request", "搜索参数无效。"),
           401: { ...failure("unauthorized", "缺少有效服务端凭据。"), headers: { "WWW-Authenticate": { schema: { type: "string", const: "Bearer" } } } },
-          429: { ...failure("rate_limited", "电影搜索与剧集接口共用的应用请求额度已耗尽。"), headers: { "Retry-After": retryAfter } },
+          429: { ...failure("rate_limited", "电影搜索、剧集与人物详情共用的应用请求额度已耗尽。"), headers: { "Retry-After": retryAfter } },
+          503: { ...failure("unavailable", "暂不可用，按 Retry-After 重试。"), headers: { "Retry-After": retryAfter } },
+        },
+      },
+    },
+    "/api/v1/people/{personId}": {
+      get: {
+        operationId: "getPerson",
+        summary: "获取人物详情与简介",
+        description: "可使用电影或剧集演职人员的 id 查询。按请求语言独立缓存；cache=stale 表示临时失败时返回了保留期内的旧值。",
+        parameters: [
+          { in: "path", name: "personId", required: true, description: "正安全整数（最大 9007199254740991），按十进制传输，无前导零。",
+            schema: z.toJSONSchema(personIdPath) },
+          { in: "query", name: "lang", description: "可选，仅能指定一次；不接受其他查询参数。",
+            schema: z.toJSONSchema(personDetailResponse.shape.locale.default("zh-CN")) },
+        ],
+        responses: {
+          200: { description: "人物详情与缓存状态。", content: media(z.toJSONSchema(personDetailResponse)) },
+          400: failure("invalid_request", "人物 ID 或查询参数无效。"),
+          401: { ...failure("unauthorized", "缺少有效服务端凭据。"), headers: { "WWW-Authenticate": { schema: { type: "string", const: "Bearer" } } } },
+          404: failure("not_found", "TMDB 人物不存在。"),
+          429: { ...failure("rate_limited", "共享应用请求额度已耗尽。"), headers: { "Retry-After": retryAfter } },
           503: { ...failure("unavailable", "暂不可用，按 Retry-After 重试。"), headers: { "Retry-After": retryAfter } },
         },
       },

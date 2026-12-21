@@ -1681,7 +1681,234 @@
             }
           },
           "429": {
-            "description": "电影搜索与剧集接口共用的应用请求额度已耗尽。",
+            "description": "电影搜索、剧集与人物详情共用的应用请求额度已耗尽。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "const": "rate_limited"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "建议等待秒数。",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "暂不可用，按 Retry-After 重试。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "const": "unavailable"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "建议等待秒数。",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/people/{personId}": {
+      "get": {
+        "operationId": "getPerson",
+        "summary": "获取人物详情与简介",
+        "description": "可使用电影或剧集演职人员的 id 查询。按请求语言独立缓存；cache=stale 表示临时失败时返回了保留期内的旧值。",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "personId",
+            "required": true,
+            "description": "正安全整数（最大 9007199254740991），按十进制传输，无前导零。",
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,15}$"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lang",
+            "description": "可选，仅能指定一次；不接受其他查询参数。",
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "default": "zh-CN",
+              "type": "string",
+              "enum": [
+                "zh-CN",
+                "en-US"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "人物详情与缓存状态。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "personId": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "locale": {
+                      "type": "string",
+                      "enum": [
+                        "zh-CN",
+                        "en-US"
+                      ]
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "biography": {
+                      "description": "TMDB 人物简介；缺失或仅为空白时为 null。不额外查询其他语言。",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "profilePath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^\\/[a-zA-Z0-9_-]+\\.[a-zA-Z0-9]+$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TMDB 相对图片路径（如 /abc.jpg），不含域名；上游缺失、为空或路径无效时为 null。"
+                    },
+                    "cache": {
+                      "type": "string",
+                      "enum": [
+                        "hit",
+                        "refreshed",
+                        "stale"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "personId",
+                    "locale",
+                    "name",
+                    "biography",
+                    "profilePath",
+                    "cache"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "人物 ID 或查询参数无效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "const": "invalid_request"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "缺少有效服务端凭据。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "const": "unauthorized"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "const": "Bearer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TMDB 人物不存在。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "const": "not_found"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "共享应用请求额度已耗尽。",
             "content": {
               "application/json": {
                 "schema": {
