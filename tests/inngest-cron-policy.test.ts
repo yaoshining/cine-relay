@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inngestCronPolicy } from "../src/lib/sync/cron-policy";
+import { inngestCronPolicy, TV_MAINTENANCE_CRON } from "../src/lib/sync/cron-policy";
+
+test("TV maintenance runs once daily at 19:00 UTC", () => {
+  assert.equal(TV_MAINTENANCE_CRON, "0 19 * * *");
+});
 
 const scanner = { CINERELAY_SYNC_SCHEDULER: "1" };
 const staging = { VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "staging" };
@@ -13,6 +17,7 @@ const cases = [
   ["Vercel production honors scanner opt-in", { VERCEL_ENV: "production", ...scanner }, on],
   ["Ordinary preview never runs crons even with both flags", { ...staging, VERCEL_GIT_COMMIT_REF: "feature/test", CINERELAY_STAGING_CRONS: "1", ...scanner }, off],
   ["Staging is off by default", { ...staging, ...scanner }, off],
+  ["Staging explicitly disabled suppresses both crons", { ...staging, CINERELAY_STAGING_CRONS: "0", ...scanner }, off],
   ["Staging opt-in enables maintenance only by default", { ...staging, CINERELAY_STAGING_CRONS: "1" }, maintenanceOnly],
   ["Staging with both opt-ins runs both", { ...staging, CINERELAY_STAGING_CRONS: "1", ...scanner }, on],
   ["Preview without Git branch metadata fails closed", { VERCEL_ENV: "preview", CINERELAY_STAGING_CRONS: "1", ...scanner }, off],
