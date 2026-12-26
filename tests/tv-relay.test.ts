@@ -105,7 +105,7 @@ test('真实 SQL：搜索与确认、共享额度、TV 旧缓存隔离及新版�
   // Default mode still enforces retention, even with eligible hot demand and no TMDB client.
   await pg.exec(`insert into tv_cache(resource,purge_after) values('expired',now()-interval '1 second');
     insert into tv_search_operations(consumer_id,search_id,conditions,created_at) select id,gen_random_uuid(),'{}',now()-interval '25 hours' from consumer_keys limit 1;`);
-  assert.deepEqual(await maintainTv(db),{status:'cleaned'});
+  assert.deepEqual(await maintainTv(db),{status:'cleaned',cleanup:{searches:1,cache:1,pending:false}});
   assert.equal((await pg.query("select resource from tv_cache where resource='expired'")).rows.length,0);
   assert.equal((await pg.query("select search_id from tv_search_operations")).rows.length,3);
   assert.equal(series,0);
@@ -118,7 +118,7 @@ test('真实 SQL：搜索与确认、共享额度、TV 旧缓存隔离及新版�
   // A fresh legacy series row must not suppress prefetch; foreground must reuse its v2 result.
   // Four confirmations rank the missing series ahead of the valid one.
   await pg.exec(`insert into tv_search_operations(consumer_id,search_id,conditions,selected,confirmed_at) select '${key.id}',gen_random_uuid(),'{"lang":"zh-CN"}','999',now() from generate_series(1,4)`);
-  assert.deepEqual(await maintainTv(db,()=>client),{status:'refreshed'});assert.deepEqual(await maintainTv(db,()=>client),{status:'idle'});assert.equal(series,1);assert.equal(episodes,0);
+  assert.equal((await maintainTv(db,()=>client)).status,'refreshed');assert.equal((await maintainTv(db,()=>client)).status,'idle');assert.equal(series,1);assert.equal(episodes,0);
   const oldKeys=['seriesId','name','originalName','overview','firstAirDate','locale','cache','posterPath','backdropPath','seasons'].sort();
   const showDetail=async (q:string,cache:string)=>{
     const response=await ask('series',id,q,undefined,key.token,{seriesId:'101'});
@@ -205,4 +205,34 @@ test('真实 SQL：搜索与确认、共享额度、TV 旧缓存隔离及新版�
   const {rows}=await pg.query<{ttl:number}>("select extract(epoch from expires_at-now())::int as ttl from tv_cache where payload->>'totalResults'='0'");assert.ok(rows[0].ttl>595&&rows[0].ttl<=600);
   await pg.exec("update tmdb_request_gate set request_count=480,hour_start=date_trunc('hour',now(),'UTC')");await assert.rejects(withTmdbPermit(db,async()=>1,true),/budget_unavailable/);assert.equal(await withTmdbPermit(db,async()=>1),1);
   assert.equal((await pg.query('select tmdb_id from movies')).rows.length,0);
+});
+
+test('每日维护跨批清理，保留有效搜索与租约，并预取多个热门剧',async t=>{
+  const pg=new PGlite();t.after(()=>pg.close());
+  for(const f of (await readdir('db/migrations')).filter(x=>x.endsWith('.sql')).sort()) await pg.exec(await readFile('db/migrations/'+f,'utf8'));
+  const db=drizzle(pg),key=(await issueConsumerKey(db,'每日维护测试','11'))!;
+  await pg.exec(`
+    insert into tv_search_operations(consumer_id,search_id,conditions,created_at)
+      select '${key.id}',gen_random_uuid(),'{}',now()-interval '25 hours' from generate_series(1,2401);
+    insert into tv_cache(resource,purge_after)
+      select 'expired-'||i,now()-interval '1 hour' from generate_series(1,501) i;
+    insert into tv_cache(resource,purge_after,lease,lease_until)
+      values('leased',now()-interval '1 hour',gen_random_uuid(),now()+interval '1 hour');
+    insert into tv_cache(resource,purge_after) values('retained',now()+interval '1 hour');
+    insert into tv_search_operations(consumer_id,search_id,conditions,selected,confirmed_at)
+      select '${key.id}',gen_random_uuid(),'{"lang":"zh-CN"}',id,now()
+      from (values('101'),('102')) as ids(id) cross join generate_series(1,3);
+  `);
+  assert.deepEqual(await maintainTv(db),{status:'cleaned',cleanup:{searches:2401,cache:501,pending:false}});
+  assert.equal((await pg.query("select search_id from tv_search_operations")).rows.length,6);
+  assert.deepEqual((await pg.query<{resource:string}>("select resource from tv_cache order by resource")).rows.map(row=>row.resource),['leased','retained']);
+  const calls:string[]=[];
+  const client=tvClient(async path=>{
+    calls.push(path);
+    return {id:Number(path.split('/').at(-1)),name:'合成热门剧',original_name:'Synthetic',overview:'简介',seasons:[]};
+  });
+  assert.equal((await maintainTv(db,()=>client)).status,'refreshed');
+  assert.deepEqual(calls.sort(),['/tv/101','/tv/102']);
+  assert.equal((await maintainTv(db,()=>client)).status,'idle');
+  assert.equal(calls.length,2);
 });
