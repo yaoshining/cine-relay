@@ -481,7 +481,7 @@ test("production HTTP: isolated docs and external keys, offline OpenAPI and cach
   assert.equal(pkg.status, 200);
   assert.equal(pkg.headers.get("cache-control"), "private, no-store");
   const contract = await pkg.json();
-  assert.deepEqual(Object.keys(contract.paths).sort(), ["/api/v1/movies/{tmdbId}", "/api/v1/search/movie", "/api/v1/search/tv", "/api/v1/search/tv/confirm", "/api/v1/tv/{seriesId}", "/api/v1/tv/{seriesId}/season/{season}/episode/{episode}"].sort());
+  assert.deepEqual(Object.keys(contract.paths).sort(), ["/api/v1/movies/{tmdbId}", "/api/v1/people/{personId}", "/api/v1/search/movie", "/api/v1/search/tv", "/api/v1/search/tv/confirm", "/api/v1/tv/{seriesId}", "/api/v1/tv/{seriesId}/season/{season}/episode/{episode}"].sort());
   const offlinePath = "/openspec/contracts/consumer-movie-api.openapi.json";
   const offline = JSON.parse(readFileSync(new URL(`..${offlinePath}`, import.meta.url), "utf8"));
   assert.deepEqual(offline, contract, "Regenerate the offline contract with npm run export:openapi");
